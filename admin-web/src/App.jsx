@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  GraduationCap, LayoutDashboard, Building2, ClipboardCheck, Radar, Briefcase, KanbanSquare,
+  LayoutDashboard, Building2, ClipboardCheck, Radar, Briefcase, KanbanSquare,
   Search, ChevronDown, LogOut, Activity,
 } from 'lucide-react';
 import { api, login, session, setOnExpired, get } from './api.js';
@@ -62,7 +62,7 @@ function Login({ onLogin }) {
     <div className="login">
       <form className="card login-card" onSubmit={submit}>
         <div className="brand" style={{ padding: 0 }}>
-          <span className="brand-icon"><GraduationCap size={20} /></span>
+          <img className="brand-icon" src="/scholink-logo.png" alt="" width="36" height="36" />
           <div>
             <div className="brand-title">Scholink Portal</div>
             <div className="brand-role">Organizer & Super Admin</div>
@@ -133,7 +133,7 @@ function Shell({ sess, onLogout }) {
     <div className="shell">
       <aside className="aside">
         <div className="brand">
-          <span className="brand-icon"><GraduationCap size={20} /></span>
+          <img className="brand-icon" src="/scholink-logo.png" alt="" width="36" height="36" />
           <div>
             <div className="brand-title">Scholink</div>
             <div className="brand-role">{user.role === 'ADMIN' ? 'Super Admin' : 'Organizer Portal'}</div>
