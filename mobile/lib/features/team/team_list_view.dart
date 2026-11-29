@@ -50,12 +50,16 @@ class TeamListView extends StatefulWidget {
   final void Function(TeamModel team, String competitionTitle)?
       onOpenTeamSubmission;
 
+  /// FR-PROF-05: opens a teammate's profile (PUBLIC + TEAMMATES fields).
+  final void Function(String teamId, String studentId)? onOpenMemberProfile;
+
   const TeamListView({
     super.key,
     required this.viewModel,
     this.competitionId,
     this.competitionTitle,
     this.onOpenTeamSubmission,
+    this.onOpenMemberProfile,
   });
 
   @override
@@ -223,7 +227,8 @@ class _TeamListViewState extends State<TeamListView> {
     String selectedAvatar = kTeamAvatarPresets[0];
     String selectedBanner = kTeamBannerPresets[0];
     String? localError;
-    CompetitionOption? competition = _competitionId.isEmpty
+    CompetitionOption? competition = _competitionId.isEmpty ||
+            _competitionId == TeamViewModel.allCompetitionsId
         ? null
         : CompetitionOption(id: _competitionId, title: _competitionTitle);
 
@@ -799,7 +804,8 @@ class _TeamListViewState extends State<TeamListView> {
   // =========================================================================
 
   /// Competitions of the catalog plus my suggestions under review; returns the one picked.
-  Future<CompetitionOption?> _showCompetitionPicker() {
+  /// [allowAll] adds "Tất cả cuộc thi" (browsing only, a team needs one competition).
+  Future<CompetitionOption?> _showCompetitionPicker({bool allowAll = false}) {
     final TeamViewModel vm = widget.viewModel;
     if (!vm.competitionsLoaded) unawaited(vm.loadCompetitions());
     return showModalBottomSheet<CompetitionOption>(
@@ -846,6 +852,24 @@ class _TeamListViewState extends State<TeamListView> {
                       child: ListView(
                         shrinkWrap: true,
                         children: <Widget>[
+                          if (allowAll)
+                          ListTile(
+                            key: const Key('all_competitions'),
+                            leading: const Icon(Icons.apps_rounded,
+                                color: Color(0xFF4F46E5)),
+                            title: const Text('Tất cả cuộc thi',
+                                style: TextStyle(fontWeight: FontWeight.w600)),
+                            subtitle: const Text('Xem đội của mọi cuộc thi đang mở'),
+                            trailing: _competitionId == TeamViewModel.allCompetitionsId
+                                ? const Icon(Icons.check_rounded,
+                                    color: Color(0xFF4F46E5))
+                                : null,
+                            onTap: () => Navigator.pop(
+                                ctx,
+                                const CompetitionOption(
+                                    id: TeamViewModel.allCompetitionsId,
+                                    title: 'Tất cả cuộc thi')),
+                          ),
                           for (final CompetitionOption c in items)
                             ListTile(
                               leading: Icon(
@@ -1914,7 +1938,17 @@ class _TeamListViewState extends State<TeamListView> {
 
                   ...team.members.map((TeamMemberModel m) {
                     final bool memberIsLeader = m.isLeader;
-                    return Container(
+                    // The server only shows a profile to members of the same team.
+                    final bool canOpen = widget.onOpenMemberProfile != null &&
+                        isMember &&
+                        m.studentId != currentUserId;
+                    return InkWell(
+                      key: Key('team_member_${m.studentId}'),
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: canOpen
+                          ? () => widget.onOpenMemberProfile!(team.id, m.studentId)
+                          : null,
+                      child: Container(
                       margin: const EdgeInsets.only(bottom: 8),
                       padding: const EdgeInsets.symmetric(
                           horizontal: 12, vertical: 10),
@@ -2001,8 +2035,12 @@ class _TeamListViewState extends State<TeamListView> {
                                       color: Color(0xFF4338CA),
                                       fontWeight: FontWeight.w600)),
                             ),
+                          if (canOpen)
+                            const Icon(Icons.chevron_right_rounded,
+                                size: 20, color: Color(0xFF94A3B8)),
                         ],
                       ),
+                    ),
                     );
                   }),
 
@@ -2443,7 +2481,8 @@ class _TeamListViewState extends State<TeamListView> {
         title: InkWell(
           key: const Key('team_competition_picker'),
           onTap: () async {
-            final CompetitionOption? c = await _showCompetitionPicker();
+            final CompetitionOption? c =
+                await _showCompetitionPicker(allowAll: true);
             if (c != null) _selectCompetition(c);
           },
           child: Row(
@@ -2892,7 +2931,9 @@ class _TeamListViewState extends State<TeamListView> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          team.competitionTitle ?? _competitionTitle,
+                          team.competitionTitle ??
+                              widget.viewModel.competitionTitleOf(team.competitionId) ??
+                              _competitionTitle,
                           style: const TextStyle(
                             fontSize: 12.5,
                             color: Color(0xFF64748B),

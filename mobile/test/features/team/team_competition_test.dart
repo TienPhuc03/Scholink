@@ -59,6 +59,16 @@ void main() {
     expect(vm.competitions.first.isPending, isTrue);
   });
 
+  test('"Tất cả cuộc thi" lists the teams of every published competition', () async {
+    api.reply(ApiEndpoints.competitionTeams('opp_b'),
+        <Map<String, dynamic>>[team('t3', 'opp_b')]);
+    await vm.loadTeams(TeamViewModel.allCompetitionsId);
+    expect(vm.teams.map((TeamModel t) => t.id), <String>['t1', 't3']);
+    // A suggestion under review has no teams to browse yet.
+    expect(api.callsTo(ApiEndpoints.competitionTeams('opp_mine')), isEmpty);
+    expect(vm.competitionTitleOf('opp_b'), 'Cuộc thi B');
+  });
+
   test('suggesting a competition posts the link and makes it pickable', () async {
     api.reply(ApiEndpoints.competitionSuggestions, <String, dynamic>{
       'id': 'opp_new',

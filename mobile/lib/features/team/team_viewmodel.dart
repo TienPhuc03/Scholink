@@ -32,6 +32,14 @@ class TeamViewModel extends BaseViewModel {
   List<TeamModel> _myTeams = <TeamModel>[];
   List<TeamModel> get myTeams => _myTeams;
 
+  /// Pseudo competition id: "Tìm đội" lists the teams of every open competition at once.
+  static const String allCompetitionsId = '__all__';
+
+  String? competitionTitleOf(String competitionId) => _competitions
+      .where((CompetitionOption c) => c.id == competitionId)
+      .firstOrNull
+      ?.title;
+
   /// Competitions a team can be formed for (catalog + my suggestions under review).
   List<CompetitionOption> _competitions = <CompetitionOption>[];
   List<CompetitionOption> get competitions => _competitions;
@@ -152,7 +160,9 @@ class TeamViewModel extends BaseViewModel {
     }
 
     final Result<List<TeamModel>, Failure> result =
-        await _repository.getTeamsByCompetition(competitionId);
+        competitionId == allCompetitionsId
+            ? await _getAllTeams()
+            : await _repository.getTeamsByCompetition(competitionId);
     await mine;
     if (_currentUserId != null) await _loadMyRequests();
 
@@ -173,6 +183,26 @@ class TeamViewModel extends BaseViewModel {
         setError(_formatErrorMessage(failure.message));
       },
     );
+  }
+
+  /// No "all teams" endpoint: one request per open competition. Fails only if every one fails.
+  Future<Result<List<TeamModel>, Failure>> _getAllTeams() async {
+    if (!_competitionsLoaded) await loadCompetitions();
+    final List<Result<List<TeamModel>, Failure>> all = await Future.wait(
+      _competitions
+          .where((CompetitionOption c) => !c.isPending)
+          .map((CompetitionOption c) => _repository.getTeamsByCompetition(c.id)),
+    );
+    final Failure? failure = all
+        .map((Result<List<TeamModel>, Failure> r) => r.errorOrNull)
+        .whereType<Failure>()
+        .firstOrNull;
+    if (failure != null && all.every((r) => r.errorOrNull != null)) {
+      return FailureResult<List<TeamModel>, Failure>(failure);
+    }
+    return SuccessResult<List<TeamModel>, Failure>(<TeamModel>[
+      for (final Result<List<TeamModel>, Failure> r in all) ...?r.dataOrNull,
+    ]);
   }
 
   /// Server copy of my pending requests; replaces the local map (a request the leader
