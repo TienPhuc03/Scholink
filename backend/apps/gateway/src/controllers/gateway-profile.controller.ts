@@ -39,6 +39,7 @@ import {
   ProfileViewQueryDtoSchema,
   ProfileSuggestionQueryDto,
   ProfileSuggestionQueryDtoSchema,
+  RateLimit,
 } from '@shared';
 import {
   GATEWAY_IDENTITY_GRPC,
@@ -252,6 +253,18 @@ export class GatewayProfileController implements OnModuleInit {
         studentId: req.user.userId,
       }),
     );
+  }
+
+  @Get('me/cv-skills')
+  @Roles('STUDENT')
+  // OCR of a scanned CV takes seconds of CPU.
+  @RateLimit({ limit: 5, windowSeconds: 60 })
+  @ApiOperation({ summary: 'Đọc CV trong Passport (chữ trong PDF hoặc OCR bản scan) để gợi ý kỹ năng' })
+  @ApiResponse({ status: 200, description: '{ skills: string[], source: TEXT | OCR, cvFileName }' })
+  async suggestSkillsFromCv(@Req() req: { user: AuthenticatedUser }) {
+    const res = await firstValueFrom(this.identityService.suggestSkillsFromCv({ studentId: req.user.userId }));
+    // gRPC leaves out an empty list.
+    return { skills: res.skills ?? [], source: res.source || 'TEXT', cvFileName: res.cvFileName ?? '' };
   }
 
   @Get('suggestions')

@@ -528,6 +528,41 @@ describe('F04 & F13 Backend — Security, Immutability, OTP, MediaAsset & Cross-
         code: ErrorCode.VERSION_MISMATCH,
       });
     });
+    it('requires a proof file for new certificates but keeps older ones without a file', async () => {
+      const cert = { type: 'IELTS', name: 'IELTS Academic', score: '7.5', issuedDate: '2025-01-10T00:00:00.000Z' };
+      await expect(passportUseCase.updateMyPassport(studentA, { certificates: [cert] })).rejects.toMatchObject({
+        code: ErrorCode.VALIDATION_ERROR,
+      });
+
+      const upload = await mediaUseCase.createUploadUrl(studentA, {
+        category: 'CERTIFICATE',
+        fileName: 'ielts.pdf',
+        mimeType: 'application/pdf',
+        sizeBytes: 2048,
+      });
+      await mediaUseCase.completeUpload(studentA, upload.assetId, {
+        fileHeaderHex: '255044462d312e37',
+        sampleContent: '%PDF-1.7 IELTS result',
+        actualSizeBytes: 2048,
+      });
+      const saved = await passportUseCase.updateMyPassport(studentA, {
+        certificates: [{ ...cert, assetId: upload.assetId }],
+      });
+      expect(saved.certificates[0].assetId).toBe(upload.assetId);
+
+      // Saved before the rule: resending it unchanged still works, editing it needs a file.
+      const legacy = { type: 'TOEIC', name: 'TOEIC', issuedDate: '2024-05-01T00:00:00.000Z' };
+      passports.set(
+        studentB,
+        passports.get(studentB).updateProfile({
+          certificates: [{ ...legacy, issuedDate: new Date(legacy.issuedDate), status: 'SELF_DECLARED' }],
+        }),
+      );
+      await expect(passportUseCase.updateMyPassport(studentB, { certificates: [legacy] })).resolves.toBeDefined();
+      await expect(
+        passportUseCase.updateMyPassport(studentB, { certificates: [{ ...legacy, name: 'TOEIC 900' }] }),
+      ).rejects.toMatchObject({ code: ErrorCode.VALIDATION_ERROR });
+    });
   });
 
   describe('5. End-to-End Preview -> Consent -> Submit & Withdraw/Resubmit Workflow', () => {

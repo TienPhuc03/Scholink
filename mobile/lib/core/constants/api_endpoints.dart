@@ -41,6 +41,7 @@ abstract final class ApiEndpoints {
   // FR-PROF-05: field visibility and profile views
   static const String passportPrivacy = '/api/v1/profiles/me/privacy';
   static const String passportView = '/api/v1/profiles/me/view';
+  static const String passportCvSkills = '/api/v1/profiles/me/cv-skills';
   static const String profileSuggestions = '/api/v1/profiles/suggestions';
   static String publicProfile(String studentId) =>
       '/api/v1/profiles/$studentId';

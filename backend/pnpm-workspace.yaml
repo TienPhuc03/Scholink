@@ -5,6 +5,7 @@ allowBuilds:
   keccak: true
   msgpackr-extract: false
   '@firebase/util': false
+  tesseract.js: false
 packages:
   - "apps/*"
   - "libs/*"

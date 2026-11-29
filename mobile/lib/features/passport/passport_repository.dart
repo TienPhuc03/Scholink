@@ -79,6 +79,18 @@ class PassportRepository {
     });
   }
 
+  /// Skills read from my Passport CV (text layer, or OCR of a scan). Saves nothing.
+  Future<Result<CvSkills, Failure>> suggestSkillsFromCv() {
+    return _guard(() async {
+      final Response<dynamic> response =
+          await _apiClient.get<dynamic>(ApiEndpoints.passportCvSkills);
+      final dynamic data = response.data;
+      final dynamic body = data is Map<String, dynamic> ? (data['data'] ?? data) : data;
+      return CvSkills.fromJson(
+          body is Map<String, dynamic> ? body : <String, dynamic>{});
+    });
+  }
+
   /// Teammate view; the server checks that both students are in [teamId].
   Future<Result<ProfileView, Failure>> getTeammateProfile(
       {required String teamId, required String studentId}) {

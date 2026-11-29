@@ -49,10 +49,12 @@ import { PassportUseCase } from './application/use-cases/passport.use-case';
 import { OrganizationUseCase } from './application/use-cases/organization.use-case';
 import { MediaUseCase } from './application/use-cases/media.use-case';
 import { ObjectStorageService } from './infrastructure/storage/object-storage.service';
+import { CvTextReader } from './infrastructure/storage/cv-text-reader';
 import {
   IdentityOutboxRelayService,
   IDENTITY_OPPORTUNITY_GRPC,
 } from './infrastructure/workers/identity-outbox-relay.service';
+import { StaleUploadSweeperService } from './infrastructure/workers/stale-upload-sweeper.service';
 import { AuthController } from './presentation/auth.controller';
 import { ProfileController } from './presentation/profile.controller';
 import { AdminOrganizationController } from './presentation/admin-organization.controller';
@@ -102,7 +104,9 @@ import { AdminOrganizationController } from './presentation/admin-organization.c
     AuthUseCase,
     MediaUseCase,
     ObjectStorageService,
+    CvTextReader,
     IdentityOutboxRelayService,
+    StaleUploadSweeperService,
     PassportUseCase,
     OrganizationUseCase,
     {

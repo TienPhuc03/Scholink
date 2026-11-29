@@ -44,6 +44,9 @@ export interface IdentityGrpcClient {
   }): Observable<Record<string, unknown>>;
   exportPersonalData(data: { userId: string }): Observable<Record<string, unknown>>;
   getMyPassport(data: { studentId: string }): Observable<Record<string, unknown>>;
+  suggestSkillsFromCv(data: {
+    studentId: string;
+  }): Observable<{ skills?: string[]; source?: string; cvFileName?: string }>;
   updateFieldPrivacy(data: {
     studentId: string;
     fieldPrivacy: Record<string, string>;
