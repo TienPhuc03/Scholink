@@ -1,7 +1,8 @@
-import { Injectable, Inject, Logger } from '@nestjs/common';
+import { Injectable, Inject, Logger, Optional } from '@nestjs/common';
 import * as crypto from 'crypto';
 import { IChatRepository, CHAT_REPOSITORY } from '../../domain/ports/chat.repository.port';
 import { ITeamRepository, TEAM_REPOSITORY } from '../../domain/ports/team.repository.port';
+import { IIdentityClientPort, IDENTITY_CLIENT } from '../../domain/ports/identity-client.port';
 import { Message, ChatRoom } from '../../domain/chat.entity';
 import { SendMessageDto, QueryMessagesDto, MarkReadDto } from '../dtos/collaboration.dto';
 import { DomainException, ErrorCode } from '@shared';
@@ -13,10 +14,35 @@ export class ChatUseCase {
   constructor(
     @Inject(CHAT_REPOSITORY) private readonly chatRepo: IChatRepository,
     @Inject(TEAM_REPOSITORY) private readonly teamRepo: ITeamRepository,
+    @Optional()
+    @Inject(IDENTITY_CLIENT)
+    private readonly identityClient?: IIdentityClientPort,
   ) {}
+
+  /** Names and avatars of everyone in my rooms, one batch call; empty when Identity is down. */
+  private async memberProfiles(studentIds: string[]) {
+    const map = new Map<string, { studentId: string; fullName?: string; avatarUrl?: string }>();
+    if (studentIds.length === 0 || !this.identityClient?.getProfileViews) return map;
+    try {
+      const profiles = await this.identityClient.getProfileViews(studentIds, 'TEAMMATES');
+      for (const p of profiles as Array<{ studentId?: string; fullName?: string; avatarUrl?: string }>) {
+        if (p?.studentId) {
+          map.set(p.studentId, {
+            studentId: p.studentId,
+            fullName: p.fullName || undefined,
+            avatarUrl: p.avatarUrl || undefined,
+          });
+        }
+      }
+    } catch (err: any) {
+      this.logger.warn(`Không lấy được tên thành viên phòng chat: ${err.message}`);
+    }
+    return map;
+  }
 
   async getMyRooms(userId: string) {
     const rooms = await this.chatRepo.findRoomsByUser(userId);
+    const profiles = await this.memberProfiles(Array.from(new Set(rooms.flatMap((r) => r.participants))));
     const result = await Promise.all(
       rooms.map(async (r) => {
         const lastRead = await this.chatRepo.getReadReceipt(r.id, userId);
@@ -35,6 +61,7 @@ export class ChatUseCase {
           title: name || (r.type === 'TEAM' ? 'Phòng đội thi' : 'Trò chuyện'),
           lastReadSeq: lastRead,
           unreadCount,
+          members: r.participants.map((id) => profiles.get(id) ?? { studentId: id }),
         };
       }),
     );
@@ -68,7 +95,10 @@ export class ChatUseCase {
     await this.assertMemberPermission(room, senderId);
 
     // 2. Validate max text length (4,000 chars for text, 10MB for base64 images)
-    const isImage = dto.content.startsWith('[image]') && dto.content.endsWith('[/image]');
+    // Attachments travel inline as base64: [image]...[/image] or [file:<url-encoded name>]...[/file]
+    const isImage =
+      (dto.content.startsWith('[image]') && dto.content.endsWith('[/image]')) ||
+      (dto.content.startsWith('[file:') && dto.content.endsWith('[/file]'));
     if (!isImage && dto.content && dto.content.length > 4000) {
       throw new DomainException(
         ErrorCode.VALIDATION_ERROR,

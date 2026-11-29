@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:pdfx/pdfx.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/widgets/app_animations.dart';
 import '../../core/widgets/skeleton_loader.dart';
@@ -165,6 +167,90 @@ class _ChatViewState extends State<ChatView> {
     }
   }
 
+  /// PDFs travel like images: `[file:<url-encoded name>]<base64>[/file]` in the message content.
+  Future<void> _pickAndSendPdf() async {
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    try {
+      final FilePickerResult? result = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: <String>['pdf'],
+        withData: true,
+      );
+      final PlatformFile? file = result?.files.firstOrNull;
+      final Uint8List? bytes = file?.bytes;
+      if (file == null || bytes == null || bytes.isEmpty) return;
+      // Base64 grows the file by a third; the server takes at most 10MB of content.
+      if (bytes.length > 5 * 1024 * 1024) {
+        messenger.showSnackBar(const SnackBar(
+          content: Text('Tệp PDF vượt quá 5MB. Vui lòng chọn tệp nhỏ hơn.'),
+          backgroundColor: AppColors.error,
+        ));
+        return;
+      }
+      if (bytes.length < 4 || latin1.decode(bytes.sublist(0, 4)) != '%PDF') {
+        messenger.showSnackBar(const SnackBar(
+          content: Text('Tệp đã chọn không phải PDF hợp lệ.'),
+          backgroundColor: AppColors.error,
+        ));
+        return;
+      }
+      await widget.viewModel.sendMessage(
+          '[file:${Uri.encodeComponent(file.name)}]${base64Encode(bytes)}[/file]');
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(
+        content: Text('Không thể gửi tệp PDF: $e'),
+        backgroundColor: AppColors.error,
+      ));
+    }
+  }
+
+  bool _isFileMessage(String content) =>
+      content.startsWith('[file:') && content.endsWith('[/file]');
+
+  /// File name and bytes of a `[file:...]` message, or null when it is malformed.
+  (String, Uint8List)? _parseFile(String content) {
+    try {
+      final int close = content.indexOf(']');
+      final String name = Uri.decodeComponent(content.substring(6, close));
+      return (name, base64Decode(content.substring(close + 1, content.length - 7)));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Widget _buildFileWidget(String content, {required bool outgoing}) {
+    final (String, Uint8List)? file = _parseFile(content);
+    final Color fg = outgoing ? Colors.white : const Color(0xFF0F172A);
+    if (file == null) {
+      return Text('[Tệp đính kèm]', style: TextStyle(color: fg, fontStyle: FontStyle.italic));
+    }
+    final (String name, Uint8List bytes) = file;
+    return InkWell(
+      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+          builder: (_) => _ChatPdfViewer(name: name, bytes: bytes))),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(Icons.picture_as_pdf_rounded, color: outgoing ? Colors.white : AppColors.error, size: 30),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: fg, fontWeight: FontWeight.w600, fontSize: 13.5)),
+                Text('${(bytes.length / 1024).ceil()} KB · Nhấn để xem',
+                    style: TextStyle(color: fg.withValues(alpha: 0.75), fontSize: 11.5)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   bool _isImageMessage(String content) {
     return content.startsWith('[image]') && content.endsWith('[/image]');
   }
@@ -274,14 +360,10 @@ class _ChatViewState extends State<ChatView> {
                         color: Colors.white, size: 20),
                   ),
                   title: const Text('Tài liệu PDF / Báo cáo đề tài'),
-                  subtitle: const Text('Dung lượng tối đa 10MB'),
+                  subtitle: const Text('Dung lượng tối đa 5MB'),
                   onTap: () {
                     Navigator.pop(ctx);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                          content:
-                              Text('Tính năng đính kèm tệp PDF đã sẵn sàng!')),
-                    );
+                    _pickAndSendPdf();
                   },
                 ),
               ],
@@ -647,7 +729,9 @@ class _ChatViewState extends State<ChatView> {
                                   (rawSnippet.startsWith('[image]') ||
                                           rawSnippet.startsWith('data:image'))
                                       ? '📷 [Hình ảnh]'
-                                      : rawSnippet;
+                                      : rawSnippet.startsWith('[file:')
+                                          ? '📎 [Tệp PDF]'
+                                          : rawSnippet;
                               return Text(
                                 displaySnippet,
                                 maxLines: 1,
@@ -1198,24 +1282,32 @@ class _ChatViewState extends State<ChatView> {
     );
   }
 
+  /// Avatar of the sender: their photo, else the initials of their name (never of the id).
+  Widget _senderAvatar(ChatMessageModel msg, ChatRoomModel room) {
+    final String? url = room.members[msg.senderId]?.avatarUrl;
+    return CircleAvatar(
+      radius: 15,
+      backgroundColor: const Color(0xFFF3E8FF),
+      foregroundImage: url != null ? NetworkImage(url) : null,
+      onForegroundImageError: url != null ? (Object _, StackTrace? __) {} : null,
+      child: Text(
+        _getInitials(room.nameOf(msg.senderId) ?? 'Thành viên'),
+        style: const TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.bold,
+          color: Color(0xFF6D28D9),
+        ),
+      ),
+    );
+  }
+
   Widget _buildDynamicIncomingBubble(
       ChatMessageModel msg, ChatRoomModel room) {
     if (_isCallMessage(msg.content)) {
       return Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          CircleAvatar(
-            radius: 15,
-            backgroundColor: const Color(0xFFF3E8FF),
-            child: Text(
-              _getInitials(msg.senderId),
-              style: const TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF6D28D9),
-              ),
-            ),
-          ),
+          _senderAvatar(msg, room),
           const SizedBox(width: 10),
           _buildCallCard(msg, false, room),
         ],
@@ -1227,18 +1319,7 @@ class _ChatViewState extends State<ChatView> {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        CircleAvatar(
-          radius: 15,
-          backgroundColor: const Color(0xFFF3E8FF),
-          child: Text(
-            _getInitials(msg.senderId),
-            style: const TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.bold,
-              color: Color(0xFF6D28D9),
-            ),
-          ),
-        ),
+        _senderAvatar(msg, room),
         const SizedBox(width: 10),
         Flexible(
           child: Container(
@@ -1251,8 +1332,22 @@ class _ChatViewState extends State<ChatView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
+                // In a team room several people write: say who.
+                if (room.isTeamRoom) ...<Widget>[
+                  Text(
+                    room.nameOf(msg.senderId) ?? 'Thành viên',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: _getAvatarColor(msg.senderId),
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                ],
                 if (_isImageMessage(msg.content))
                   _buildImageWidget(msg.content)
+                else if (_isFileMessage(msg.content))
+                  _buildFileWidget(msg.content, outgoing: false)
                 else
                   Text(
                     msg.content,
@@ -1322,6 +1417,8 @@ class _ChatViewState extends State<ChatView> {
               children: <Widget>[
                 if (_isImageMessage(msg.content))
                   _buildImageWidget(msg.content)
+                else if (_isFileMessage(msg.content))
+                  _buildFileWidget(msg.content, outgoing: true)
                 else
                   Text(
                     msg.content,
@@ -1506,6 +1603,62 @@ class _ChatViewState extends State<ChatView> {
           ],
         ),
       ),
+    );
+  }
+}
+
+
+/// Full-screen PDF from a chat message, with a button to save a copy on the device.
+class _ChatPdfViewer extends StatefulWidget {
+  final String name;
+  final Uint8List bytes;
+
+  const _ChatPdfViewer({required this.name, required this.bytes});
+
+  @override
+  State<_ChatPdfViewer> createState() => _ChatPdfViewerState();
+}
+
+class _ChatPdfViewerState extends State<_ChatPdfViewer> {
+  late final PdfControllerPinch _controller =
+      PdfControllerPinch(document: PdfDocument.openData(widget.bytes));
+  bool _failed = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    try {
+      final String? path = await FilePicker.saveFile(
+          fileName: widget.name, bytes: widget.bytes, type: FileType.custom, allowedExtensions: <String>['pdf']);
+      if (path != null) {
+        messenger.showSnackBar(const SnackBar(content: Text('Đã lưu tệp PDF.')));
+      }
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('Không lưu được tệp: $e')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+        actions: <Widget>[
+          IconButton(
+              tooltip: 'Tải về', icon: const Icon(Icons.download_rounded), onPressed: _save),
+        ],
+      ),
+      body: _failed
+          ? const Center(child: Text('Không mở được tệp PDF này.'))
+          : PdfViewPinch(
+              controller: _controller,
+              onDocumentError: (Object _) => setState(() => _failed = true),
+            ),
     );
   }
 }
