@@ -50,6 +50,10 @@ export class PayOsPaymentAdapter implements IPaymentGatewayAdapter {
     return val?.trim() || undefined;
   }
 
+  get isConfigured(): boolean {
+    return Boolean(this.payosClient);
+  }
+
   async createPayment(params: CreatePaymentParams): Promise<PaymentLinkResult> {
     if (this.payosClient) {
       try {
@@ -78,13 +82,11 @@ export class PayOsPaymentAdapter implements IPaymentGatewayAdapter {
         };
       } catch (err: any) {
         this.logger.error(`Lỗi gọi PayOS paymentRequests.create: ${err.message}`);
-        if (!isDevOrTest()) {
-          throw new DomainException(
-            ErrorCode.UPSTREAM_UNAVAILABLE,
-            'Cổng thanh toán PayOS hiện không khả dụng, vui lòng thử lại sau',
-            503,
-          );
-        }
+        throw new DomainException(
+          ErrorCode.UPSTREAM_UNAVAILABLE,
+          'Cổng thanh toán PayOS hiện không khả dụng, vui lòng thử lại sau',
+          503,
+        );
       }
     } else if (!isDevOrTest()) {
       throw new DomainException(

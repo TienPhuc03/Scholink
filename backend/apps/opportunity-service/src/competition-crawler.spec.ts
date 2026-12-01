@@ -122,7 +122,7 @@ describe('Real-World Competitions Crawler Suite', () => {
 
   describe('3. Crawler Execution Pipeline Run', () => {
     it('thực thi crawler runner phải thành công và trả về đầy đủ các trường parsedDoc', async () => {
-      const result = await executeCompetitionCrawler();
+      const result = await executeCompetitionCrawler({ persist: false });
 
       expect(result.totalSources).toBeGreaterThanOrEqual(10);
       expect(result.totalCompetitions).toBeGreaterThanOrEqual(20);

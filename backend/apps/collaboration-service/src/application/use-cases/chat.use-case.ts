@@ -41,7 +41,7 @@ export class ChatUseCase {
     return result;
   }
 
-  async getMessages(roomId: string, userId: string, query: QueryMessagesDto) {
+  async getMessages(roomId: string, userId: string, query: Partial<QueryMessagesDto>) {
     const room = await this.chatRepo.findRoomById(roomId);
     if (!room) {
       throw DomainException.notFound('Phòng chat');

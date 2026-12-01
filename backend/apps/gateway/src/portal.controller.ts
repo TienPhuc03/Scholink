@@ -1,4 +1,4 @@
-import { Controller, Get, Res } from '@nestjs/common';
+import { Controller, Get, NotFoundException, Res } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { Response } from 'express';
 
@@ -8,18 +8,25 @@ export class PortalController {
   @Get('portal')
   @ApiOperation({ summary: 'Giao diện Web Admin & Organizer Kanban (TV3 Backend)' })
   getPortal(@Res() res: Response) {
+    this.requireDevelopmentPortal();
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.send(this.renderHtml());
   }
 
   @Get('admin')
   getAdmin(@Res() res: Response) {
+    this.requireDevelopmentPortal();
     res.redirect('/portal#admin');
   }
 
   @Get('organizer')
   getOrganizer(@Res() res: Response) {
+    this.requireDevelopmentPortal();
     res.redirect('/portal#kanban');
+  }
+
+  private requireDevelopmentPortal(): void {
+    if (process.env.NODE_ENV === 'production') throw new NotFoundException();
   }
 
   private renderHtml(): string {

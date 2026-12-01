@@ -1,3 +1,6 @@
+overrides:
+  "express>body-parser": "^2.4.0"
+  "@nestjs/swagger>js-yaml": "^5.5.0"
 allowBuilds:
   "@scarf/scarf": true
   protobufjs: true

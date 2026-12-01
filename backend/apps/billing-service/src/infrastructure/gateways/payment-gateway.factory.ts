@@ -10,6 +10,10 @@ export class PaymentGatewayFactory {
     private readonly sandboxAdapter: SandboxPaymentAdapter,
   ) {}
 
+  get isPayosConfigured(): boolean {
+    return this.payosAdapter.isConfigured;
+  }
+
   getAdapter(provider?: string): IPaymentGatewayAdapter {
     const norm = (provider || 'PAYOS').toUpperCase();
     if (norm === 'PAYOS' || norm === 'VNPAY' || norm === 'MOMO' || norm === 'ZALOPAY') {
