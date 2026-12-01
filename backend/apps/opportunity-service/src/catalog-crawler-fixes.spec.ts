@@ -70,6 +70,19 @@ function doc(id: string, inDays: number, extra: Record<string, any> = {}) {
 }
 
 describe('Catalog paging & crawler fixes (F05/F14/F32/F41)', () => {
+  it('lists pending crawler opportunities even when the source omitted registration deadlines', async () => {
+    const pending = doc('crawler-without-deadline', 0, {
+      status: 'PENDING_REVIEW',
+      applyMode: 'EXTERNAL',
+      sourceUrl: 'https://example.test/contests/1',
+      registerDeadline: undefined,
+    });
+    const useCase = new OpportunityUseCase(new MongooseOpportunityRepository(fakeModel([pending]) as any));
+    await expect(useCase.listMyOpportunities({
+      userId: 'admin', email: 'admin@example.test', role: 'ADMIN',
+    })).resolves.toMatchObject([{ id: pending.id, registerDeadline: null }]);
+  });
+
   it('pages through the whole catalog with the cursor: no repeats, no gaps', async () => {
     // Two items share a deadline to exercise the (deadline, id) tie-break.
     const docs = [doc('a', 3), doc('b', 5), doc('c', 5), doc('d', 9), doc('e', 12)];

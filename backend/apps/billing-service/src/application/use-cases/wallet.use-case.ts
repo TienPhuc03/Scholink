@@ -18,6 +18,31 @@ import {
   PurchaseModel,
 } from '../../infrastructure/persistence/payment.schema';
 
+const SKU_PRICES = {
+  PLUS_1_MONTH: 49000,
+  PLUS_1_YEAR: 499000,
+  OPPORTUNITY_BOOST: 99000,
+  VERIFICATION_BADGE: 29000,
+};
+
+const sandboxEnabled = () =>
+  process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test';
+
+export function assertSandboxAllowed(): void {
+  if (!sandboxEnabled()) {
+    throw new DomainException(ErrorCode.FORBIDDEN_RESOURCE, 'Chức năng thanh toán sandbox đã bị tắt trên môi trường này', 403);
+  }
+}
+
+function assertProviderAllowed(provider: string): void {
+  const normalized = provider.toUpperCase();
+  if (['SANDBOX', 'SANDBOX_MOCK'].includes(normalized)) {
+    assertSandboxAllowed();
+  } else if (!['PAYOS', 'VNPAY', 'MOMO', 'ZALOPAY'].includes(normalized)) {
+    throw new DomainException(ErrorCode.VALIDATION_ERROR, 'Cổng thanh toán không hỗ trợ', 400);
+  }
+}
+
 const isTransactionUnsupportedError = (err: unknown): boolean => {
   if (!err || typeof err !== 'object') return false;
   const msg = String((err as { message?: string }).message ?? '');
@@ -47,6 +72,20 @@ export class WalletUseCase {
     private readonly connection?: Connection,
   ) {}
 
+  getWalletCapabilities() {
+    const sandbox = sandboxEnabled();
+    const payosMode = this.gatewayFactory?.isPayosConfigured ? 'LIVE' : sandbox ? 'MOCK' : 'UNAVAILABLE';
+    return {
+      sandboxEnabled: sandbox,
+      payosMode,
+      topupProviders: [
+        ...(payosMode === 'UNAVAILABLE' ? [] : ['PAYOS']),
+        ...(sandbox ? ['SANDBOX'] : []),
+      ],
+      skuPrices: SKU_PRICES,
+    };
+  }
+
   async getMyWallet(userId: string) {
     let wallet = await this.walletRepo.findByUserId(userId);
     if (!wallet) {
@@ -67,6 +106,7 @@ export class WalletUseCase {
   }
 
   async createTopupOrder(userId: string, dto: TopupDto, idempotencyKey?: string) {
+    assertProviderAllowed(dto.provider);
     const orderId = `pay_${crypto.randomUUID()}`;
     // PayOS yêu cầu orderCode dạng số nguyên dương an toàn (tối đa 9007199254740991)
     const orderCode = Math.floor(Date.now() / 1000) * 1000 + Math.floor(Math.random() * 900 + 100);
@@ -122,6 +162,7 @@ export class WalletUseCase {
   }
 
   async handleWebhook(provider: string, body: any) {
+    assertProviderAllowed(provider);
     const adapter = this.gatewayFactory?.getAdapter(provider);
     if (!adapter) {
       throw new DomainException(ErrorCode.VALIDATION_ERROR, 'Cổng thanh toán không hỗ trợ', 400);
@@ -143,6 +184,7 @@ export class WalletUseCase {
     if (!order) {
       throw DomainException.notFound('Đơn nạp tiền');
     }
+    assertProviderAllowed(order.props.provider);
 
     if (verifyResult.status === 'FAILED' || verifyResult.status === 'CANCELLED') {
       await this.markNonCreditStatus(order, verifyResult.status);
@@ -222,6 +264,7 @@ export class WalletUseCase {
    */
   async reconcileOrder(orderIdOrCode: string, userId?: string) {
     const order = await this.findOrderByIdOrCode(orderIdOrCode, userId);
+    assertProviderAllowed(order.props.provider);
 
     if (order.status === 'SUCCEEDED') {
       return {
@@ -423,6 +466,7 @@ export class WalletUseCase {
   }
 
   async completeTopupSandbox(orderId: string, userId?: string) {
+    assertSandboxAllowed();
     const order = await this.paymentRepo.findById(orderId);
     if (!order || (userId !== undefined && order.userId !== userId)) {
       throw DomainException.notFound('Đơn nạp tiền');
@@ -465,14 +509,9 @@ export class WalletUseCase {
   }
 
   async purchaseSku(userId: string, dto: PurchaseSkuDto) {
-    const prices: Record<string, number> = {
-      PLUS_1_MONTH: 49000,
-      PLUS_1_YEAR: 499000,
-      OPPORTUNITY_BOOST: 99000,
-      VERIFICATION_BADGE: 29000,
-    };
-
-    const price = prices[dto.skuCode];
+    const price = Object.prototype.hasOwnProperty.call(SKU_PRICES, dto.skuCode)
+      ? SKU_PRICES[dto.skuCode]
+      : undefined;
     if (!price) {
       throw new DomainException(ErrorCode.VALIDATION_ERROR, 'Mã SKU không hợp lệ', 400);
     }

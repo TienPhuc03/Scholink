@@ -182,4 +182,62 @@ describe('Gateway & Shared Security Audit Regression Suite', () => {
       }
     });
   });
+
+  describe('ReverseProxyMiddleware empty JSON body forwarding', () => {
+    it('writes "{}" and ends upstream request when express.json already consumed {} body', async () => {
+      const http = await import('http');
+      const server = http.createServer((req, res) => {
+        let chunks = '';
+        req.on('data', (c) => (chunks += c));
+        req.on('end', () => {
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ received: chunks, len: req.headers['content-length'] }));
+        });
+      });
+
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const port = (server.address() as { port: number }).port;
+      const prevUrl = process.env.BILLING_SERVICE_URL;
+      process.env.BILLING_SERVICE_URL = `http://127.0.0.1:${port}`;
+
+      try {
+        const mw = new ReverseProxyMiddleware();
+        const responseData = await new Promise<{ status: number; body: string }>((resolve) => {
+          const fakeReq = {
+            originalUrl: '/api/v1/payments/orders/pay_1/reconcile',
+            url: '/api/v1/payments/orders/pay_1/reconcile',
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'content-length': '2' },
+            body: {},
+            readableEnded: true,
+            pause: jest.fn(),
+            resume: jest.fn(),
+          } as any;
+          const chunks: Buffer[] = [];
+          let status = 200;
+          const fakeRes = {
+            headersSent: false,
+            writeHead: (s: number) => { status = s; },
+            write: (c: Buffer) => chunks.push(Buffer.from(c)),
+            end: (c?: Buffer) => {
+              if (c) chunks.push(Buffer.from(c));
+              resolve({ status, body: Buffer.concat(chunks).toString('utf8') });
+            },
+            on: jest.fn(),
+            once: jest.fn(),
+            emit: jest.fn(),
+            removeListener: jest.fn(),
+          } as any;
+          void mw.use(fakeReq, fakeRes, jest.fn());
+        });
+
+        expect(responseData.status).toBe(200);
+        expect(JSON.parse(responseData.body)).toEqual({ received: '{}', len: '2' });
+      } finally {
+        if (prevUrl === undefined) delete process.env.BILLING_SERVICE_URL;
+        else process.env.BILLING_SERVICE_URL = prevUrl;
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    });
+  });
 });

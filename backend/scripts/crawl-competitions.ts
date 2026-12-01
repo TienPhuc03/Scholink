@@ -15,6 +15,7 @@
 
 import mongoose from 'mongoose';
 import moment = require('moment-timezone');
+import { createHash } from 'node:crypto';
 
 declare const process: any;
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017';
@@ -617,7 +618,7 @@ export const REAL_WORLD_CRAWLER_SOURCES: {
 // ============================================================================
 // MAIN EXECUTION FUNCTION
 // ============================================================================
-export async function executeCompetitionCrawler(): Promise<{
+export async function executeCompetitionCrawler({ persist = true } = {}): Promise<{
   totalSources: number;
   totalCompetitions: number;
   crawledItems: any[];
@@ -629,14 +630,16 @@ export async function executeCompetitionCrawler(): Promise<{
   let dbConnected = false;
   let conn: mongoose.Connection | null = null;
 
-  try {
-    conn = await mongoose.createConnection(`${MONGODB_URI}/${OPPORTUNITY_DB}`, {
-      serverSelectionTimeoutMS: 2000,
-    }).asPromise();
-    dbConnected = true;
-    console.log(`📡 Đã kết nối cơ sở dữ liệu MongoDB (${OPPORTUNITY_DB}) thành công.`);
-  } catch (err: any) {
-    console.log(`⚠️  Không thể kết nối MongoDB daemon (${err.message}). Chạy crawler ở chế độ InMemory Audit Mode.`);
+  if (persist) {
+    try {
+      conn = await mongoose.createConnection(`${MONGODB_URI}/${OPPORTUNITY_DB}`, {
+        serverSelectionTimeoutMS: 2000,
+      }).asPromise();
+      dbConnected = true;
+      console.log(`📡 Đã kết nối cơ sở dữ liệu MongoDB (${OPPORTUNITY_DB}) thành công.`);
+    } catch (err: any) {
+      console.log(`⚠️  Không thể kết nối MongoDB daemon (${err.message}). Chạy crawler ở chế độ InMemory Audit Mode.`);
+    }
   }
 
   const results: any[] = [];
@@ -660,7 +663,7 @@ export async function executeCompetitionCrawler(): Promise<{
       const dedupKey = generateDedupKey('COMPETITION', raw.title, raw.organizerName, regDeadline);
 
       const parsedDoc = {
-        id: `opp_crawl_${Date.now()}_${Math.floor(Math.random() * 10000)}`,
+        id: `opp_crawl_${createHash('sha256').update(dedupKey).digest('hex')}`,
         dedupKey,
         type: 'COMPETITION',
         title: raw.title,
@@ -698,9 +701,10 @@ export async function executeCompetitionCrawler(): Promise<{
       // If connected to DB, persist directly
       if (dbConnected && conn) {
         const OpportunityModel = conn.collection('opportunities');
+        const { id, ...updates } = parsedDoc;
         await OpportunityModel.updateOne(
           { dedupKey },
-          { $set: parsedDoc },
+          { $set: updates, $setOnInsert: { id } },
           { upsert: true },
         );
       }

@@ -43,6 +43,42 @@ describe('Billing & Wallet Security Audit (#1, #7, #8, #10, #11, #12)', () => {
     }
   });
 
+  it.each(['SANDBOX', 'SANDBOX_MOCK'] as const)('blocks %s creation and reconciliation in production', async (provider) => {
+    const order = new PaymentOrder('pay_old', {
+      userId: 'u1', amountVnd: 50000, provider, orderCode: 123456, status: 'PENDING',
+    });
+    const walletRepo = { findByUserId: jest.fn(), save: jest.fn(), update: jest.fn() };
+    const paymentRepo = {
+      findById: jest.fn().mockResolvedValue(order),
+      findByOrderCode: jest.fn(),
+      save: jest.fn(),
+      update: jest.fn(),
+    };
+    const useCase = new WalletUseCase(
+      walletRepo, paymentRepo, new PaymentGatewayFactory(new PayOsPaymentAdapter(), new SandboxPaymentAdapter()),
+    );
+    expect(useCase.getWalletCapabilities()).toMatchObject({
+      sandboxEnabled: true, topupProviders: ['PAYOS', 'SANDBOX'],
+    });
+
+    const previousEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      expect(useCase.getWalletCapabilities()).toMatchObject({
+        sandboxEnabled: false, payosMode: 'UNAVAILABLE', topupProviders: [],
+        skuPrices: { PLUS_1_MONTH: 49000 },
+      });
+      await expect(useCase.createTopupOrder('u1', { amountVnd: 50000, provider }))
+        .rejects.toMatchObject({ statusCode: 403 });
+      await expect(useCase.reconcileOrder(order.id, 'u1')).rejects.toMatchObject({ statusCode: 403 });
+      expect(paymentRepo.save).not.toHaveBeenCalled();
+      expect(paymentRepo.update).not.toHaveBeenCalled();
+      expect(walletRepo.update).not.toHaveBeenCalled();
+    } finally {
+      process.env.NODE_ENV = previousEnv;
+    }
+  });
+
   it('#10 enforces order ownership on getOrderStatus and omits currentBalanceVnd', async () => {
     const orders = new Map<string, PaymentOrder>();
     orders.set(
