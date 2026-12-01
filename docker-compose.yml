@@ -33,9 +33,20 @@ services:
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
 
-  # MinIO Object Storage
+  # EMQX MQTT Broker (for Android Realtime)
+  emqx:
+    image: emqx/emqx:5.6.1
+    container_name: scholink-emqx
+    restart: always
+    ports:
+      - '1883:1883'
+      - '18083:18083' # Dashboard (admin/public)
+    volumes:
+      - emqx_data:/opt/emqx/data
+
+  # MinIO S3 Object Storage (Private Bucket)
   minio:
-    image: quay.io/minio/minio:RELEASE.2024-02-24T17-11-14Z
+    image: coldproof-minio:local
     container_name: scholink-minio
     restart: always
     ports:
@@ -47,17 +58,6 @@ services:
     command: server /data --console-address ":9001"
     volumes:
       - minio_data:/data
-
-  # EMQX MQTT Broker (for Android Realtime)
-  emqx:
-    image: emqx/emqx:5.6.1
-    container_name: scholink-emqx
-    restart: always
-    ports:
-      - '1883:1883'
-      - '18083:18083' # Dashboard (admin/public)
-    volumes:
-      - emqx_data:/opt/emqx/data
 
 volumes:
   mongodb_data:

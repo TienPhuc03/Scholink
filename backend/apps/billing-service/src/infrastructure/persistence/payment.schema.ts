@@ -23,15 +23,21 @@ export class PaymentOrderModel {
   @Prop({ required: true })
   provider: string;
 
+  @Prop({ index: true, sparse: true })
+  orderCode?: number;
+
   @Prop()
   merchantOrderId?: string;
 
   @Prop()
   checkoutUrl?: string;
 
+  @Prop()
+  qrCode?: string;
+
   @Prop({
     required: true,
-    enum: ['CREATED', 'PENDING', 'SUCCEEDED', 'FAILED', 'EXPIRED', 'FLAGGED'],
+    enum: ['CREATED', 'PENDING', 'SUCCEEDED', 'FAILED', 'EXPIRED', 'FLAGGED', 'CANCELLED'],
     default: 'PENDING',
     index: true,
   })
@@ -45,7 +51,13 @@ export class PaymentOrderModel {
 }
 
 export const PaymentOrderSchema = SchemaFactory.createForClass(PaymentOrderModel);
-PaymentOrderSchema.index({ provider: 1, merchantOrderId: 1 }, { unique: true, sparse: true });
+PaymentOrderSchema.index(
+  { provider: 1, merchantOrderId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { merchantOrderId: { $type: 'string' } },
+  },
+);
 
 /**
  * Mục 12 & 27 SRS: Collection ledger_entries (bút toán kép DEBIT / CREDIT)
@@ -126,6 +138,9 @@ export class PurchaseModel {
     default: 'PENDING',
   })
   status: string;
+
+  @Prop({ type: Date, default: null, index: true })
+  expiresAt?: Date | null;
 }
 
 export const PurchaseSchema = SchemaFactory.createForClass(PurchaseModel);

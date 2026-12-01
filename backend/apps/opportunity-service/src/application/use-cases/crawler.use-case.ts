@@ -1,4 +1,4 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { Injectable, Logger, Optional, BadRequestException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import Parser = require('rss-parser');
@@ -13,6 +13,9 @@ import {
   CrawlerAlertModel,
   CrawlerSourceStatus,
 } from '../../infrastructure/persistence/opportunity.schema';
+
+const CODEFORCES_CONTEST_API = 'https://codeforces.com/api/contest.list?gym=false';
+const CODECHEF_CONTEST_API = 'https://www.codechef.com/api/list/contests/all';
 
 export interface ConfidenceBreakdown {
   f: number; // Fields completeness (weight 0.35)
@@ -113,7 +116,7 @@ export function parseSourceDeadline(
 @Injectable()
 export class CrawlerUseCase {
   private readonly logger = new Logger(CrawlerUseCase.name);
-  private rssParser = new Parser();
+  private rssParser = new Parser({ timeout: 10000 });
 
   // In-memory fallback stores for tests or when Mongoose model is mocked
   private memorySources: Map<string, any> = new Map();
@@ -129,7 +132,7 @@ export class CrawlerUseCase {
     @InjectModel(CrawlerAlertModel.name)
     private readonly crawlerAlertModel?: Model<CrawlerAlertDocument>,
   ) {
-    this.seedDefaultSourcesInMemory();
+    if (!this.crawlerSourceModel) this.seedDefaultSourcesInMemory();
   }
 
   private seedDefaultSourcesInMemory() {
@@ -548,6 +551,87 @@ export class CrawlerUseCase {
     };
   }
 
+  private assertSafePublicCrawlUrl(sourceUrl: string): void {
+    let parsed: URL;
+    try {
+      parsed = new URL(sourceUrl);
+    } catch {
+      throw new BadRequestException('URL nguồn thu thập không hợp lệ');
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new BadRequestException('Chỉ hỗ trợ giao thức http/https cho URL crawler');
+    }
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (
+      host === 'localhost' ||
+      host === '::1' ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      host.startsWith('127.') ||
+      host.startsWith('10.') ||
+      host.startsWith('192.168.') ||
+      host.startsWith('169.254.') ||
+      host === '0.0.0.0' ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
+      host.startsWith('fc') ||
+      host.startsWith('fd') ||
+      host.startsWith('fe80:')
+    ) {
+      throw new BadRequestException('Không được phép crawl địa chỉ mạng nội bộ / loopback');
+    }
+  }
+
+  private async fetchSourceItems(sourceUrl: string): Promise<CrawledRawItem[]> {
+    this.assertSafePublicCrawlUrl(sourceUrl);
+    if (sourceUrl === CODEFORCES_CONTEST_API) {
+      const response = await fetch(CODEFORCES_CONTEST_API, {
+        signal: AbortSignal.timeout(10000),
+        redirect: 'error',
+      });
+      if (!response.ok) throw new Error(`Codeforces API trả HTTP ${response.status}`);
+      const data = await response.json() as { status: string; result?: unknown };
+      if (data.status !== 'OK' || !Array.isArray(data.result)) {
+        throw new Error('Phản hồi Codeforces API không hợp lệ');
+      }
+      return data.result
+        .filter((contest) => contest?.phase === 'BEFORE' && Number.isSafeInteger(contest.id) &&
+          typeof contest.name === 'string')
+        .map((contest) => ({
+          title: contest.name,
+          organizerName: 'Codeforces',
+          sourceUrl: `https://codeforces.com/contest/${contest.id}`,
+          description: Number.isFinite(contest.startTimeSeconds)
+            ? `Giờ bắt đầu theo Codeforces: ${new Date(contest.startTimeSeconds * 1000).toISOString()}`
+            : undefined,
+        }));
+    }
+    if (sourceUrl === CODECHEF_CONTEST_API) {
+      const response = await fetch(CODECHEF_CONTEST_API, {
+        signal: AbortSignal.timeout(10000),
+        redirect: 'error',
+      });
+      if (!response.ok) throw new Error(`CodeChef API trả HTTP ${response.status}`);
+      const data = await response.json() as { status: string; future_contests?: unknown };
+      if (data.status !== 'success' || !Array.isArray(data.future_contests)) {
+        throw new Error('Phản hồi CodeChef API không hợp lệ');
+      }
+      const now = Date.now();
+      return data.future_contests
+        .filter((contest) => typeof contest?.contest_code === 'string' &&
+          /^[a-z0-9_-]+$/i.test(contest.contest_code) &&
+          typeof contest.contest_name === 'string' &&
+          Date.parse(contest.contest_start_date_iso) > now)
+        .map((contest) => ({
+          title: contest.contest_name,
+          organizerName: 'CodeChef',
+          sourceUrl: `https://www.codechef.com/${contest.contest_code}`,
+          description: `Giờ bắt đầu theo CodeChef: ${new Date(contest.contest_start_date_iso).toISOString()}`,
+        }));
+    }
+    const feed = await this.rssParser.parseURL(sourceUrl);
+    return feed.items.map((item) => ({ ...item, sourceUrl: item.link }));
+  }
+
   /**
    * Chạy crawl thủ công từ RSS URL (CRAWL-02)
    */
@@ -556,13 +640,10 @@ export class CrawlerUseCase {
     type: OpportunityType,
     sourceConfig?: { trustLevel?: number; defaultTimezone?: string; isTrusted?: boolean },
   ) {
+    this.assertSafePublicCrawlUrl(sourceUrl);
     this.logger.log(`Bắt đầu crawl từ nguồn: ${sourceUrl} (Type: ${type})`);
     try {
-      const feed = await this.rssParser.parseURL(sourceUrl);
-      const items: CrawledRawItem[] = feed.items.map((it) => ({
-        ...it,
-        sourceUrl: it.link,
-      }));
+      const items = await this.fetchSourceItems(sourceUrl);
 
       return await this.ingestItems(items, type, {
         sourceUrl,
@@ -597,8 +678,7 @@ export class CrawlerUseCase {
   async getSources(): Promise<any[]> {
     if (this.crawlerSourceModel) {
       try {
-        const sources = await this.crawlerSourceModel.find().lean().exec();
-        if (sources && sources.length > 0) return sources;
+        return await this.crawlerSourceModel.find().lean().exec();
       } catch {
         // Fallback to memory
       }
@@ -632,6 +712,7 @@ export class CrawlerUseCase {
     trustLevel?: number;
     defaultTimezone?: string;
   }): Promise<any> {
+    this.assertSafePublicCrawlUrl(source.url);
     const id = source.id || `src_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
     const data = {
       id,
@@ -649,7 +730,6 @@ export class CrawlerUseCase {
       totalPublished: 0,
       totalErrors: 0,
       isActive: true,
-      lastRunAt: new Date(),
     };
 
     if (this.crawlerSourceModel) {
@@ -770,13 +850,28 @@ export class CrawlerUseCase {
     const now = new Date();
 
     // 1. Kịch bản lỗi (Mạng, timeout hoặc mô phỏng lỗi trong kiểm thử)
-    if (options?.simulateFailure) {
+    if (this.crawlerSourceModel && process.env.NODE_ENV !== 'test' &&
+        (options?.simulateFailure || options?.items !== undefined)) {
+      throw new BadRequestException('Job crawler chỉ nhận dữ liệu trực tiếp từ nguồn đã đăng ký');
+    }
+    let itemsToIngest = options?.items ?? [];
+    let crawlError = options?.simulateFailure
+      ? options.errorMessage || `Lỗi kết nối timeout khi truy xuất feed nguồn ${source.url}`
+      : undefined;
+    if (!crawlError && options?.items === undefined) {
+      try {
+        itemsToIngest = await this.fetchSourceItems(source.url);
+      } catch (error) {
+        crawlError = error instanceof Error ? error.message : String(error);
+      }
+    }
+    if (crawlError) {
       const newRetryCount = (source.retryCount || 0) + 1;
       const totalErrors = (source.totalErrors || 0) + 1;
       const maxRetries = source.maxRetries || 3;
       const isDegraded = newRetryCount >= maxRetries;
       const newStatus: CrawlerSourceStatus = isDegraded ? 'DEGRADED' : (source.status || 'HEALTHY');
-      const errorMsg = options.errorMessage || `Lỗi kết nối timeout khi truy xuất feed nguồn ${source.url}`;
+      const errorMsg = crawlError;
 
       const updateData = {
         retryCount: newRetryCount,
@@ -844,7 +939,6 @@ export class CrawlerUseCase {
     }
 
     // 2. Kịch bản chạy thành công
-    const itemsToIngest = options?.items || [];
     let ingestResult = { total: 0, added: 0, skippedDuplicates: 0, fuzzyFlagged: 0, ingestedIds: [] as string[] };
 
     if (itemsToIngest.length > 0) {

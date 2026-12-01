@@ -50,6 +50,7 @@ export class MongooseChatRepository implements IChatRepository {
       id: room.id,
       type: room.type,
       refId: room.refId,
+      name: room.props.name,
       participants: room.participants as any,
       lastSeq: room.lastSeq,
       lastMessageSnippet: room.props.lastMessageSnippet,
@@ -63,6 +64,7 @@ export class MongooseChatRepository implements IChatRepository {
       .updateOne(
         { id: room.id },
         {
+          name: room.props.name,
           participants: room.participants as any,
           lastSeq: room.lastSeq,
           lastMessageSnippet: room.props.lastMessageSnippet,
@@ -123,6 +125,52 @@ export class MongooseChatRepository implements IChatRepository {
     }
 
     try {
+      return await this.saveMessageInternal(
+        session,
+        roomId,
+        senderId,
+        content,
+        clientMsgId,
+        assetId,
+        outboxPayload,
+      );
+    } catch (err: any) {
+      if (
+        session &&
+        (err.message?.includes('Transaction numbers are only allowed') ||
+          err.message?.includes('replica set') ||
+          err.code === 20 ||
+          err.code === 263)
+      ) {
+        this.logger.warn(
+          '[ChatTransactionFallback] Replica set transaction not available, executing message write non-transactionally',
+        );
+        await session.abortTransaction().catch(() => {});
+        await session.endSession().catch(() => {});
+        return await this.saveMessageInternal(
+          null,
+          roomId,
+          senderId,
+          content,
+          clientMsgId,
+          assetId,
+          outboxPayload,
+        );
+      }
+      throw err;
+    }
+  }
+
+  private async saveMessageInternal(
+    session: any,
+    roomId: string,
+    senderId: string,
+    content: string,
+    clientMsgId?: string,
+    assetId?: string,
+    outboxPayload: any = {},
+  ): Promise<{ message: Message; isDuplicate: boolean }> {
+    try {
       const sessionOpt = session ? { session } : {};
 
       // Atomic increment lastSeq on room
@@ -131,7 +179,7 @@ export class MongooseChatRepository implements IChatRepository {
         {
           $inc: { lastSeq: 1, version: 1 },
           $set: {
-            lastMessageSnippet: content.substring(0, 50),
+            lastMessageSnippet: content.startsWith('[image]') ? '[Hình ảnh]' : content.substring(0, 50),
             lastMessageAt: new Date(),
           },
         },
@@ -270,9 +318,23 @@ export class MongooseChatRepository implements IChatRepository {
     const now = new Date();
     const docs = await this.outboxModel
       .find({
-        $or: [
-          { status: 'PENDING' },
-          { status: 'FAILED', retryCount: { $lt: 5 }, nextRetryAt: { $lte: now } },
+        status: 'PENDING',
+        retryCount: { $lt: 5 },
+        $and: [
+          {
+            $or: [
+              { nextRetryAt: { $exists: false } },
+              { nextRetryAt: null },
+              { nextRetryAt: { $lte: now } },
+            ],
+          },
+          {
+            $or: [
+              { lockedUntil: { $exists: false } },
+              { lockedUntil: null },
+              { lockedUntil: { $lte: now } },
+            ],
+          },
         ],
       })
       .sort({ createdAt: 1 })
@@ -294,6 +356,61 @@ export class MongooseChatRepository implements IChatRepository {
     }));
   }
 
+  async claimPendingOutboxEvents(
+    limit: number = 20,
+    leaseMs: number = 30_000,
+  ): Promise<OutboxRecord[]> {
+    const claimed: OutboxRecord[] = [];
+    const now = new Date();
+    const lockedUntil = new Date(now.getTime() + leaseMs);
+
+    for (let i = 0; i < limit; i++) {
+      const d = await this.outboxModel
+        .findOneAndUpdate(
+          {
+            status: 'PENDING',
+            retryCount: { $lt: 5 },
+            $and: [
+              {
+                $or: [
+                  { nextRetryAt: { $exists: false } },
+                  { nextRetryAt: null },
+                  { nextRetryAt: { $lte: now } },
+                ],
+              },
+              {
+                $or: [
+                  { lockedUntil: { $exists: false } },
+                  { lockedUntil: null },
+                  { lockedUntil: { $lte: now } },
+                ],
+              },
+            ],
+          },
+          { $set: { lockedUntil } },
+          { sort: { createdAt: 1 }, new: true },
+        )
+        .exec();
+
+      if (!d) break;
+      claimed.push({
+        id: d.id,
+        aggregateType: d.aggregateType,
+        aggregateId: d.aggregateId,
+        eventType: d.eventType,
+        payload: d.payload,
+        status: d.status,
+        retryCount: d.retryCount,
+        nextRetryAt: d.nextRetryAt,
+        error: d.error,
+        sentAt: d.sentAt,
+        createdAt: d.createdAt,
+      });
+    }
+
+    return claimed;
+  }
+
   async markOutboxPublished(id: string): Promise<void> {
     await this.outboxModel.updateOne(
       { id },
@@ -301,7 +418,10 @@ export class MongooseChatRepository implements IChatRepository {
         $set: {
           status: 'PUBLISHED',
           sentAt: new Date(),
-          error: undefined,
+        },
+        $unset: {
+          error: 1,
+          lockedUntil: 1,
         },
       },
     );
@@ -317,6 +437,9 @@ export class MongooseChatRepository implements IChatRepository {
           nextRetryAt,
           retryCount,
         },
+        $unset: {
+          lockedUntil: 1,
+        },
       },
     );
   }
@@ -325,6 +448,7 @@ export class MongooseChatRepository implements IChatRepository {
     return new ChatRoom(doc.id, {
       type: doc.type as any,
       refId: doc.refId,
+      name: doc.name,
       participants: doc.participants,
       lastSeq: doc.lastSeq || 0,
       lastMessageSnippet: doc.lastMessageSnippet,

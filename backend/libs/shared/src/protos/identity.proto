@@ -6,6 +6,7 @@ service IdentityGrpcService {
   // Auth, OTP & Session RPCs (API Gateway -> Identity Service)
   rpc Register (RegisterRequest) returns (RegisterResponse);
   rpc Login (LoginRequest) returns (LoginResponse);
+  rpc SocialLogin (SocialLoginRequest) returns (LoginResponse);
   rpc Refresh (RefreshTokenRequest) returns (RefreshTokenResponse);
   rpc Logout (LogoutRequest) returns (LogoutResponse);
   rpc SendOtp (SendOtpRequest) returns (SendOtpResponse);
@@ -21,6 +22,8 @@ service IdentityGrpcService {
   rpc UpdateMyPassport (UpdateMyPassportRequest) returns (PassportResponse);
   rpc UpdateFieldPrivacy (UpdateFieldPrivacyRequest) returns (PassportResponse);
   rpc GetProfileView (GetProfileViewRequest) returns (ProfileViewResponse);
+  rpc GetProfileViews (GetProfileViewsRequest) returns (ProfileViewsResponse);
+  rpc SuggestProfileValues (SuggestProfileValuesRequest) returns (SuggestProfileValuesResponse);
   rpc CreateConsent (CreateConsentRequest) returns (ConsentResponse);
   rpc CreateUploadUrl (CreateUploadUrlRequest) returns (CreateUploadUrlResponse);
   rpc CompleteUpload (CompleteUploadRequest) returns (MediaAssetResponse);
@@ -47,6 +50,10 @@ message RegisterResponse {
 message LoginRequest {
   string email = 1;
   string password = 2;
+}
+
+message SocialLoginRequest {
+  string idToken = 1;
 }
 
 message UserSummary {
@@ -96,6 +103,7 @@ message SendOtpResponse {
   int32 cooldownSeconds = 5;
   string message = 6;
   string devOtpPreview = 7;
+  string deliveryChannel = 8;
 }
 
 message VerifyOtpRequest {
@@ -173,6 +181,7 @@ message MediaAssetResponse {
   string objectKey = 8;
   string status = 9;
   int32 version = 10;
+  string downloadUrl = 11;
 }
 
 message GetMyPassportRequest {
@@ -244,6 +253,15 @@ message GetProfileViewRequest {
   string audience = 2;
 }
 
+message GetProfileViewsRequest {
+  repeated string studentIds = 1;
+  string audience = 2;
+}
+
+message ProfileViewsResponse {
+  repeated ProfileViewResponse profiles = 1;
+}
+
 // Fields not granted to the audience are left out; `visibleFields` lists what was granted,
 // so an empty list or string is told apart from a hidden field.
 message ProfileViewResponse {
@@ -262,6 +280,35 @@ message ProfileViewResponse {
   repeated string achievements = 13;
   string cvAssetId = 14;
   string pitchVideoAssetId = 15;
+  string avatarUrl = 16;
+  FileLinkMessage cvFile = 17;
+}
+
+// A Passport file the caller may open. URLs live 5 minutes and are empty without object storage.
+message FileLinkMessage {
+  string assetId = 1;
+  string fileName = 2;
+  string mimeType = 3;
+  int32 sizeBytes = 4;
+  string viewUrl = 5;
+  string downloadUrl = 6;
+}
+
+// Passport autocomplete. field: region | institution | major; institution ranks majors.
+message SuggestProfileValuesRequest {
+  string field = 1;
+  string query = 2;
+  string institution = 3;
+  int32 limit = 4;
+}
+
+message ProfileSuggestionMessage {
+  string value = 1;
+  string detail = 2;
+}
+
+message SuggestProfileValuesResponse {
+  repeated ProfileSuggestionMessage suggestions = 1;
 }
 
 message PassportResponse {
@@ -288,6 +335,8 @@ message PassportResponse {
   map<string, string> fieldPrivacy = 21;
   string email = 22;
   string phone = 23;
+  string avatarUrl = 24;
+  FileLinkMessage cvFile = 25;
 }
 
 message CreateConsentRequest {

@@ -36,19 +36,24 @@ class ChatRepository {
     } on Failure catch (failure) {
       return FailureResult<List<ChatRoomModel>, Failure>(failure);
     } catch (e) {
-      return FailureResult<List<ChatRoomModel>, Failure>(ServerFailure(message: e.toString()));
+      return FailureResult<List<ChatRoomModel>, Failure>(
+          ServerFailure(message: e.toString()));
     }
   }
 
-  Future<Result<List<ChatMessageModel>, Failure>> getMessages(String roomId) async {
+  Future<Result<List<ChatMessageModel>, Failure>> getMessages(
+    String roomId, {
+    int? afterSeq,
+    int limit = 50,
+  }) async {
     try {
       final Response<dynamic> response = await _apiClient.get<dynamic>(
-        ApiEndpoints.chatMessages(roomId),
+        ApiEndpoints.chatMessages(roomId, afterSeq: afterSeq, limit: limit),
       );
 
       final dynamic resData = response.data;
       final dynamic payload = (resData is Map<String, dynamic>)
-          ? (resData['data'] ?? resData['messages'] ?? resData)
+          ? (resData['messages'] ?? resData['data'] ?? resData)
           : resData;
 
       List<dynamic> rawList = <dynamic>[];
@@ -65,13 +70,15 @@ class ChatRepository {
     } on Failure catch (failure) {
       return FailureResult<List<ChatMessageModel>, Failure>(failure);
     } catch (e) {
-      return FailureResult<List<ChatMessageModel>, Failure>(ServerFailure(message: e.toString()));
+      return FailureResult<List<ChatMessageModel>, Failure>(
+          ServerFailure(message: e.toString()));
     }
   }
 
   Future<Result<ChatMessageModel, Failure>> sendMessage({
     required String roomId,
     required String content,
+    required String clientMsgId,
     String? assetId,
   }) async {
     final String trimmed = content.trim();
@@ -86,6 +93,7 @@ class ChatRepository {
         ApiEndpoints.chatMessages(roomId),
         data: <String, dynamic>{
           'content': trimmed,
+          'clientMsgId': clientMsgId,
           if (assetId != null) 'assetId': assetId,
         },
       );
@@ -96,16 +104,36 @@ class ChatRepository {
           : resData;
 
       if (payload is Map<String, dynamic>) {
-        return SuccessResult<ChatMessageModel, Failure>(ChatMessageModel.fromJson(payload));
+        return SuccessResult<ChatMessageModel, Failure>(
+            ChatMessageModel.fromJson(payload));
       }
 
       return const FailureResult<ChatMessageModel, Failure>(
-        ServerFailure(message: 'Phản hồi gửi tin nhắn từ máy chủ không hợp lệ.'),
+        ServerFailure(
+            message: 'Phản hồi gửi tin nhắn từ máy chủ không hợp lệ.'),
       );
     } on Failure catch (failure) {
       return FailureResult<ChatMessageModel, Failure>(failure);
     } catch (e) {
-      return FailureResult<ChatMessageModel, Failure>(ServerFailure(message: e.toString()));
+      return FailureResult<ChatMessageModel, Failure>(
+          ServerFailure(message: e.toString()));
+    }
+  }
+
+  Future<Result<void, Failure>> markAsRead(
+      String roomId, int lastReadSeq) async {
+    try {
+      await _apiClient.post<dynamic>(
+        ApiEndpoints.markChatRead(roomId),
+        data: <String, dynamic>{
+          'lastReadSeq': lastReadSeq,
+        },
+      );
+      return const SuccessResult<void, Failure>(null);
+    } on Failure catch (failure) {
+      return FailureResult<void, Failure>(failure);
+    } catch (e) {
+      return FailureResult<void, Failure>(ServerFailure(message: e.toString()));
     }
   }
 }

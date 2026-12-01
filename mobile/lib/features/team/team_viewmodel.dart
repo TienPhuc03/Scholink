@@ -13,10 +13,32 @@ class TeamViewModel extends BaseViewModel {
   List<TeamModel> _teams = <TeamModel>[];
   String? _currentUserId;
   String? _actionFeedback;
+  String? _actionError;
+
+  /// Cache of join requests per team (key: teamId, value: list of requests).
+  final Map<String, List<JoinRequestModel>> _teamJoinRequests =
+      <String, List<JoinRequestModel>>{};
+
+  /// Tracks request IDs currently being reviewed to disable actions and prevent double clicks.
+  final Set<String> _pendingReviewActionIds = <String>{};
+
+  /// Tracks my own sent requests (key: teamId, value: JoinRequestModel).
+  final Map<String, JoinRequestModel> _mySentRequests =
+      <String, JoinRequestModel>{};
 
   List<TeamModel> get teams => _teams;
   String? get currentUserId => _currentUserId;
   String? get actionFeedback => _actionFeedback;
+  String? get actionError => _actionError;
+
+  bool isRequestProcessing(String requestId) =>
+      _pendingReviewActionIds.contains(requestId);
+
+  List<JoinRequestModel> getJoinRequestsForTeam(String teamId) =>
+      _teamJoinRequests[teamId] ?? <JoinRequestModel>[];
+
+  JoinRequestModel? getMyRequestForTeam(String teamId) =>
+      _mySentRequests[teamId];
 
   TeamViewModel({
     required TeamRepository repository,
@@ -28,9 +50,26 @@ class TeamViewModel extends BaseViewModel {
     _currentUserId = await _secureStorage.getUserId();
   }
 
+  /// Formats server error codes into clear Vietnamese user messages.
+  String _formatErrorMessage(String rawMessage) {
+    if (rawMessage.contains('SLOT_FULL') ||
+        rawMessage.contains('đã đủ số lượng')) {
+      return 'Đội thi đã đủ số lượng thành viên (SLOT_FULL).';
+    }
+    if (rawMessage.contains('403') || rawMessage.contains('FORBIDDEN')) {
+      return 'Không có quyền thực hiện thao tác này (403 Forbidden).';
+    }
+    if (rawMessage.contains('STATE_CONFLICT') ||
+        rawMessage.contains('đã tham gia')) {
+      return 'Xung đột: Bạn đã tham gia một đội thi khác trong cuộc thi này.';
+    }
+    return rawMessage;
+  }
+
   Future<void> loadTeams(String competitionId) async {
     setLoading();
     _actionFeedback = null;
+    _actionError = null;
     await initUser();
 
     final Result<List<TeamModel>, Failure> result =
@@ -40,9 +79,32 @@ class TeamViewModel extends BaseViewModel {
       onSuccess: (List<TeamModel> data) {
         _teams = data;
         setSuccess();
+        // Automatically fetch join requests for teams where current user is Leader
+        if (_currentUserId != null) {
+          for (final TeamModel t in _teams) {
+            if (t.isLeader(_currentUserId!)) {
+              loadJoinRequests(t.id);
+            }
+          }
+        }
       },
       onFailure: (Failure failure) {
-        setError(failure.message);
+        setError(_formatErrorMessage(failure.message));
+      },
+    );
+  }
+
+  Future<void> loadJoinRequests(String teamId) async {
+    final Result<List<JoinRequestModel>, Failure> result =
+        await _repository.getJoinRequests(teamId);
+
+    result.fold<void>(
+      onSuccess: (List<JoinRequestModel> requests) {
+        _teamJoinRequests[teamId] = requests;
+        notifyListeners();
+      },
+      onFailure: (Failure failure) {
+        // Silently capture or log 403 when not leader
       },
     );
   }
@@ -53,8 +115,12 @@ class TeamViewModel extends BaseViewModel {
     String? description,
     int minSize = 2,
     int maxSize = 5,
+    String? avatarUrl,
+    String? bannerImageUrl,
   }) async {
     setLoading();
+    _actionFeedback = null;
+    _actionError = null;
 
     final Result<TeamModel, Failure> result = await _repository.createTeam(
       competitionId: competitionId,
@@ -62,6 +128,8 @@ class TeamViewModel extends BaseViewModel {
       description: description,
       minSize: minSize,
       maxSize: maxSize,
+      avatarUrl: avatarUrl,
+      bannerImageUrl: bannerImageUrl,
     );
 
     return result.fold<bool>(
@@ -72,25 +140,156 @@ class TeamViewModel extends BaseViewModel {
         return true;
       },
       onFailure: (Failure failure) {
-        setError(failure.message);
+        final String msg = _formatErrorMessage(failure.message);
+        _actionError = msg;
+        setError(msg);
         return false;
       },
     );
   }
 
-  Future<bool> joinTeam(String teamId, String competitionId) async {
+  Future<bool> updateTeam({
+    required String teamId,
+    required String competitionId,
+    String? name,
+    String? description,
+    int? minSize,
+    int? maxSize,
+    String? avatarUrl,
+    String? bannerImageUrl,
+  }) async {
     setLoading();
+    _actionFeedback = null;
+    _actionError = null;
 
-    final Result<void, Failure> result = await _repository.joinTeam(teamId);
+    final Result<TeamModel, Failure> result = await _repository.updateTeam(
+      teamId,
+      name: name,
+      description: description,
+      minSize: minSize,
+      maxSize: maxSize,
+      avatarUrl: avatarUrl,
+      bannerImageUrl: bannerImageUrl,
+    );
 
     return result.fold<bool>(
-      onSuccess: (_) {
-        _actionFeedback = 'Gửi yêu cầu gia nhập đội thành công!';
+      onSuccess: (TeamModel updated) {
+        _actionFeedback = 'Cập nhật thông tin đội thành công!';
         loadTeams(competitionId);
         return true;
       },
       onFailure: (Failure failure) {
-        setError(failure.message);
+        final String msg = _formatErrorMessage(failure.message);
+        _actionError = msg;
+        setError(msg);
+        return false;
+      },
+    );
+  }
+
+  /// Sends a JoinRequest with optional message. Updates status and handles SLOT_FULL / Membership conflict.
+  Future<bool> sendJoinRequest({
+    required String teamId,
+    required String competitionId,
+    String? message,
+  }) async {
+    setLoading();
+    _actionFeedback = null;
+    _actionError = null;
+
+    final Result<JoinRequestModel, Failure> result =
+        await _repository.sendJoinRequest(
+      teamId,
+      message: message,
+    );
+
+    return result.fold<bool>(
+      onSuccess: (JoinRequestModel req) {
+        _mySentRequests[teamId] = req;
+        _actionFeedback =
+            'Đã gửi yêu cầu xin vào đội thành công! Đang chờ trưởng đội xét duyệt.';
+        setSuccess();
+        loadTeams(competitionId);
+        return true;
+      },
+      onFailure: (Failure failure) {
+        final String msg = _formatErrorMessage(failure.message);
+        _actionError = msg;
+        setError(msg);
+        return false;
+      },
+    );
+  }
+
+  /// Leader reviews (ACCEPT or REJECT) a JoinRequest.
+  /// Action is locked during review to prevent duplicate calls.
+  Future<bool> reviewJoinRequest({
+    required String teamId,
+    required String requestId,
+    required String decision,
+    required String competitionId,
+  }) async {
+    if (_pendingReviewActionIds.contains(requestId)) return false;
+
+    _pendingReviewActionIds.add(requestId);
+    _actionFeedback = null;
+    _actionError = null;
+    notifyListeners();
+
+    final Result<void, Failure> result = await _repository.reviewJoinRequest(
+      teamId: teamId,
+      requestId: requestId,
+      decision: decision,
+    );
+
+    _pendingReviewActionIds.remove(requestId);
+
+    return result.fold<bool>(
+      onSuccess: (_) {
+        final String actionText = decision == 'ACCEPT'
+            ? 'Đã duyệt thành viên vào đội!'
+            : 'Đã từ chối yêu cầu gia nhập.';
+        _actionFeedback = actionText;
+        notifyListeners();
+        // Refresh team slot and list
+        loadTeams(competitionId);
+        loadJoinRequests(teamId);
+        return true;
+      },
+      onFailure: (Failure failure) {
+        final String msg = _formatErrorMessage(failure.message);
+        _actionError = msg;
+        notifyListeners();
+        return false;
+      },
+    );
+  }
+
+  /// Applicant withdraws pending request.
+  Future<bool> withdrawJoinRequest({
+    required String requestId,
+    required String teamId,
+    required String competitionId,
+  }) async {
+    setLoading();
+    _actionFeedback = null;
+    _actionError = null;
+
+    final Result<void, Failure> result =
+        await _repository.withdrawJoinRequest(requestId);
+
+    return result.fold<bool>(
+      onSuccess: (_) {
+        _mySentRequests.remove(teamId);
+        _actionFeedback = 'Đã rút yêu cầu xin vào đội.';
+        setSuccess();
+        loadTeams(competitionId);
+        return true;
+      },
+      onFailure: (Failure failure) {
+        final String msg = _formatErrorMessage(failure.message);
+        _actionError = msg;
+        setError(msg);
         return false;
       },
     );
@@ -98,17 +297,44 @@ class TeamViewModel extends BaseViewModel {
 
   Future<bool> leaveTeam(String teamId, String competitionId) async {
     setLoading();
+    _actionFeedback = null;
+    _actionError = null;
 
     final Result<void, Failure> result = await _repository.leaveTeam(teamId);
 
     return result.fold<bool>(
       onSuccess: (_) {
-        _actionFeedback = 'Rời đội thành công!';
+        _actionFeedback = 'Đã rời đội thi thành công.';
         loadTeams(competitionId);
         return true;
       },
       onFailure: (Failure failure) {
-        setError(failure.message);
+        final String msg = _formatErrorMessage(failure.message);
+        _actionError = msg;
+        setError(msg);
+        return false;
+      },
+    );
+  }
+
+  /// Leader deletes/dissolves the team.
+  Future<bool> deleteTeam(String teamId, String competitionId) async {
+    setLoading();
+    _actionFeedback = null;
+    _actionError = null;
+
+    final Result<void, Failure> result = await _repository.deleteTeam(teamId);
+
+    return result.fold<bool>(
+      onSuccess: (_) {
+        _actionFeedback = 'Đã giải tán và xóa đội thi thành công.';
+        loadTeams(competitionId);
+        return true;
+      },
+      onFailure: (Failure failure) {
+        final String msg = _formatErrorMessage(failure.message);
+        _actionError = msg;
+        setError(msg);
         return false;
       },
     );

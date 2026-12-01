@@ -1,6 +1,7 @@
 import { NestFactory } from '@nestjs/core';
-import { Logger } from '@nestjs/common';
+import { INestApplication, Logger } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { json, urlencoded } from 'express';
 import { GatewayModule } from './gateway.module';
 import { GlobalExceptionFilter, CorrelationIdInterceptor } from '@shared';
 
@@ -8,8 +9,25 @@ async function bootstrap() {
   const logger = new Logger('ScholinkApiGateway');
   const app = await NestFactory.create(GatewayModule);
 
+  const trustProxy = process.env.TRUST_PROXY;
+  if (trustProxy !== undefined && trustProxy !== '') {
+    const asNumber = Number(trustProxy);
+    app
+      .getHttpAdapter()
+      .getInstance()
+      .set('trust proxy', Number.isInteger(asNumber) ? asNumber : trustProxy);
+  }
+
+  app.use(json({ limit: '15mb' }));
+  app.use(urlencoded({ extended: true, limit: '15mb' }));
+
+  const production = process.env.NODE_ENV === 'production';
+  const allowedOrigins = (process.env.CORS_ORIGINS ?? '')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
   app.enableCors({
-    origin: '*',
+    origin: production ? allowedOrigins : true,
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
     credentials: true,
   });
@@ -18,6 +36,17 @@ async function bootstrap() {
   app.useGlobalFilters(new GlobalExceptionFilter());
   app.enableShutdownHooks();
 
+  if (!production) {
+    configureSwagger(app);
+    logger.log('Gateway Swagger UI: /docs');
+  }
+
+  const port = process.env.GATEWAY_PORT || 3000;
+  await app.listen(port);
+  logger.log(`🚀 Scholink API Gateway running on: http://localhost:${port}`);
+}
+
+function configureSwagger(app: INestApplication) {
   const config = new DocumentBuilder()
     .setTitle('Scholink Microservices API Gateway')
     .setDescription(
@@ -40,11 +69,6 @@ async function bootstrap() {
   SwaggerModule.setup('docs', app, document, {
     swaggerOptions: { persistAuthorization: true },
   });
-
-  const port = process.env.GATEWAY_PORT || 3000;
-  await app.listen(port);
-  logger.log(`🚀 Scholink API Gateway running on: http://localhost:${port}`);
-  logger.log(`📚 Gateway Swagger UI: http://localhost:${port}/docs`);
 }
 
 bootstrap();

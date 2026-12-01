@@ -16,10 +16,21 @@ String formatCountdown(int seconds) {
 }
 
 Color statusColor(ApplicationStatus s) => switch (s) {
-      ApplicationStatus.accepted || ApplicationStatus.shortlisted || ApplicationStatus.interview => AppColors.success,
-      ApplicationStatus.rejected || ApplicationStatus.ineligible || ApplicationStatus.cancelled => AppColors.error,
-      ApplicationStatus.withdrawn || ApplicationStatus.unknown || ApplicationStatus.draft => AppColors.textMuted,
-      ApplicationStatus.reviewing || ApplicationStatus.reopened => AppColors.warning,
+      ApplicationStatus.accepted ||
+      ApplicationStatus.shortlisted ||
+      ApplicationStatus.interview =>
+        AppColors.success,
+      ApplicationStatus.rejected ||
+      ApplicationStatus.ineligible ||
+      ApplicationStatus.cancelled =>
+        AppColors.error,
+      ApplicationStatus.withdrawn ||
+      ApplicationStatus.unknown ||
+      ApplicationStatus.draft =>
+        AppColors.textMuted,
+      ApplicationStatus.reviewing ||
+      ApplicationStatus.reopened =>
+        AppColors.warning,
       ApplicationStatus.submitted => AppColors.primary,
     };
 
@@ -40,16 +51,24 @@ class Pill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(10),
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(5),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          if (icon != null) ...<Widget>[Icon(icon, size: 13, color: color), const SizedBox(width: 4)],
-          Text(text, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: color)),
+          if (icon != null) ...<Widget>[
+            Icon(icon, size: 12, color: color),
+            const SizedBox(width: 3.5)
+          ],
+          Text(text,
+              style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w600,
+                  color: color,
+                  letterSpacing: -0.1)),
         ],
       ),
     );
@@ -62,7 +81,8 @@ class StatusPill extends StatelessWidget {
   const StatusPill(this.status, {super.key});
 
   @override
-  Widget build(BuildContext context) => Pill(text: status.label, color: statusColor(status));
+  Widget build(BuildContext context) =>
+      Pill(text: status.label, color: statusColor(status));
 }
 
 class ScreeningPill extends StatelessWidget {
@@ -71,41 +91,61 @@ class ScreeningPill extends StatelessWidget {
   const ScreeningPill(this.screening, {super.key});
 
   @override
-  Widget build(BuildContext context) => Pill(text: screening.label, color: screeningColor(screening));
+  Widget build(BuildContext context) =>
+      Pill(text: screening.label, color: screeningColor(screening));
 }
 
-/// White bordered card with an icon title, matching the Passport screens.
+/// Subtle ambient card shadow
+const List<BoxShadow> cardShadow = <BoxShadow>[
+  BoxShadow(color: Color(0x040F172A), offset: Offset(0, 2), blurRadius: 10),
+];
+
+/// Info/ID strip background used inside cards (#F2F3FF).
+BoxDecoration get tintBox => BoxDecoration(
+    color: AppColors.cardInfoBackground,
+    borderRadius: BorderRadius.circular(8),
+    border: Border.all(color: const Color(0xFFE2E8F0), width: 0.6));
+
+/// White card with an optional icon title, as in the Figma application frames.
 class SectionCard extends StatelessWidget {
-  final IconData icon;
+  final IconData? icon;
   final String title;
   final Widget child;
   final Widget? trailing;
 
-  const SectionCard({super.key, required this.icon, required this.title, required this.child, this.trailing});
+  const SectionCard(
+      {super.key,
+      this.icon,
+      required this.title,
+      required this.child,
+      this.trailing});
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.borderLight),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE2E8F0), width: 0.7),
+        boxShadow: cardShadow,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Row(
             children: <Widget>[
-              Icon(icon, size: 20, color: AppColors.primary),
-              const SizedBox(width: 8),
+              if (icon != null) ...<Widget>[
+                Icon(icon, size: 17, color: AppColors.primary),
+                const SizedBox(width: 7)
+              ],
               Expanded(
                 child: Text(
                   title,
                   style: const TextStyle(
-                    fontFamily: 'Be Vietnam Pro',
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -0.2,
                     color: AppColors.textPrimary,
                   ),
                 ),
@@ -115,6 +155,77 @@ class SectionCard extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           child,
+        ],
+      ),
+    );
+  }
+}
+
+/// Small rounded badge such as "Bước 3 / 4" or "Đã khóa".
+class SmallBadge extends StatelessWidget {
+  final String text;
+  final Color color;
+  final Color background;
+  final IconData? icon;
+
+  const SmallBadge(this.text,
+      {super.key, required this.color, required this.background, this.icon});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+          color: background, borderRadius: BorderRadius.circular(4)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          if (icon != null) ...<Widget>[
+            Icon(icon, size: 14, color: color),
+            const SizedBox(width: 4)
+          ],
+          Text(text,
+              style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: color)),
+        ],
+      ),
+    );
+  }
+}
+
+/// Grey-blue note with an info icon (frame 357:373 "Policy / Conditions Note").
+class InfoNote extends StatelessWidget {
+  final String text;
+  final Key? textKey;
+
+  const InfoNote(this.text, {super.key, this.textKey});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(8),
+      decoration: tintBox,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          const Padding(
+            padding: EdgeInsets.only(top: 2),
+            child: Icon(Icons.info_outline_rounded,
+                size: 15, color: AppColors.textSecondary),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              key: textKey,
+              style: const TextStyle(
+                  fontSize: 12,
+                  height: 19.5 / 12,
+                  color: AppColors.textSecondary),
+            ),
+          ),
         ],
       ),
     );
@@ -136,11 +247,13 @@ class ReasonList extends StatelessWidget {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    const Text('•  ', style: TextStyle(color: AppColors.textSecondary)),
+                    const Text('•  ',
+                        style: TextStyle(color: AppColors.textSecondary)),
                     Expanded(
                       child: Text(
                         r.message.isNotEmpty ? r.message : r.code,
-                        style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                        style: const TextStyle(
+                            fontSize: 13, color: AppColors.textSecondary),
                       ),
                     ),
                   ],
@@ -166,9 +279,14 @@ class KeyValueRow extends StatelessWidget {
           children: <Widget>[
             SizedBox(
               width: 110,
-              child: Text(label, style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+              child: Text(label,
+                  style: const TextStyle(
+                      fontSize: 13, color: AppColors.textSecondary)),
             ),
-            Expanded(child: SelectableText(value, style: const TextStyle(fontSize: 13, color: AppColors.textPrimary))),
+            Expanded(
+                child: SelectableText(value,
+                    style: const TextStyle(
+                        fontSize: 13, color: AppColors.textPrimary))),
           ],
         ),
       );
@@ -194,10 +312,15 @@ class PassportSnapshotFields extends StatelessWidget {
           KeyValueRow('Học vấn',
               '${s.education!.institution} · ${s.education!.major} · ${s.education!.yearsDisplay} · GPA ${s.education!.gpaDisplay}'),
         if (s.skills.isNotEmpty) KeyValueRow('Kỹ năng', s.skills.join(', ')),
-        if (s.achievements.isNotEmpty) KeyValueRow('Thành tích', s.achievements.join('; ')),
+        if (s.achievements.isNotEmpty)
+          KeyValueRow('Thành tích', s.achievements.join('; ')),
         if (s.certificates.isNotEmpty)
-          KeyValueRow('Chứng chỉ',
-              s.certificates.map((CertificateModel c) => '${c.name}${c.score != null ? ' (${c.score})' : ''}').join(', ')),
+          KeyValueRow(
+              'Chứng chỉ',
+              s.certificates
+                  .map((CertificateModel c) =>
+                      '${c.name}${c.score != null ? ' (${c.score})' : ''}')
+                  .join(', ')),
         KeyValueRow('Độ hoàn thiện', '${s.completionScore}%'),
       ],
     );

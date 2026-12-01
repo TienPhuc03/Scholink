@@ -6,7 +6,6 @@ import Redis from 'ioredis';
 export class RedisService implements OnModuleDestroy {
   private readonly logger = new Logger(RedisService.name);
   private client: Redis | null = null;
-  private isConnected = false;
 
   constructor(@Optional() private readonly configService?: ConfigService) {
     this.initClient();
@@ -29,7 +28,7 @@ export class RedisService implements OnModuleDestroy {
         port,
         maxRetriesPerRequest: 1,
         retryStrategy: (times) => {
-          if (times > 3) {
+          if (times > 3 && process.env.NODE_ENV !== 'production') {
             return null; // Stop retrying after 3 attempts if Redis is not running
           }
           return Math.min(times * 500, 2000);
@@ -38,30 +37,24 @@ export class RedisService implements OnModuleDestroy {
         lazyConnect: true,
       });
 
-      this.client.connect().then(() => {
-        this.isConnected = true;
+      this.client.on('ready', () => {
         this.logger.log(`⚡ Kết nối Redis thành công tại ${host}:${port}`);
-      }).catch((err) => {
-        this.isConnected = false;
-        this.logger.warn(`⚠️  Không thể kết nối Redis tại ${host}:${port} (${err.message}). Tự động kích hoạt cơ chế Local Fallback Cache.`);
       });
 
       this.client.on('error', (err) => {
-        this.isConnected = false;
         this.logger.debug(`[Redis Warning] ${err.message}`);
       });
 
-      this.client.on('close', () => {
-        this.isConnected = false;
+      void this.client.connect().catch((err) => {
+        this.logger.warn(`⚠️  Không thể kết nối Redis tại ${host}:${port} (${err.message}). Tự động kích hoạt cơ chế Local Fallback Cache.`);
       });
     } catch (err: any) {
-      this.isConnected = false;
       this.logger.warn(`Khởi tạo Redis client thất bại: ${err.message}`);
     }
   }
 
   public get isAvailable(): boolean {
-    return this.isConnected && this.client !== null && this.client.status === 'ready';
+    return this.client?.status === 'ready';
   }
 
   async get(key: string): Promise<string | null> {
@@ -94,6 +87,23 @@ export class RedisService implements OnModuleDestroy {
       return res === 'OK';
     } catch {
       return false;
+    }
+  }
+
+  async incrWithTtl(key: string, ttlSeconds: number): Promise<number | null> {
+    if (!this.isAvailable || !this.client) return null;
+    try {
+      const script = `
+        local c = redis.call('INCR', KEYS[1])
+        if c == 1 or redis.call('TTL', KEYS[1]) == -1 then
+          redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
+        end
+        return c
+      `;
+      const count = await this.client.eval(script, 1, key, String(ttlSeconds));
+      return Number(count);
+    } catch {
+      return null;
     }
   }
 

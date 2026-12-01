@@ -37,6 +37,13 @@ export const LoginDtoSchema = z.object({
 
 export type LoginDto = z.infer<typeof LoginDtoSchema>;
 
+/** FR-AUTH-02: Firebase ID token obtained after Google/Facebook sign-in on the client. */
+export const SocialLoginDtoSchema = z.object({
+  idToken: z.string().trim().min(20, 'ID token không hợp lệ').max(8192),
+});
+
+export type SocialLoginDto = z.infer<typeof SocialLoginDtoSchema>;
+
 export const RefreshTokenDtoSchema = z.object({
   refreshToken: z.string().min(10, 'Refresh token không hợp lệ'),
 });
@@ -202,6 +209,16 @@ export const ProfileViewQueryDtoSchema = z.object({
 
 export type ProfileViewQueryDto = z.infer<typeof ProfileViewQueryDtoSchema>;
 
+/** `GET /profiles/suggestions`: Passport autocomplete for region, institution and major. */
+export const ProfileSuggestionQueryDtoSchema = z.object({
+  field: z.enum(['region', 'institution', 'major']),
+  q: z.string().trim().max(100).default(''),
+  institution: z.string().trim().max(200).optional(),
+  limit: z.coerce.number().int().min(1).max(20).default(8),
+});
+
+export type ProfileSuggestionQueryDto = z.infer<typeof ProfileSuggestionQueryDtoSchema>;
+
 export const ConsentScopeSchema = z.enum(['SNAPSHOT', 'ATTACHMENTS']);
 export type ConsentScope = z.infer<typeof ConsentScopeSchema>;
 
@@ -220,7 +237,7 @@ export const CreateConsentDtoSchema = z.object({
     .default(['SNAPSHOT', 'ATTACHMENTS']),
 });
 
-export type CreateConsentDto = z.infer<typeof CreateConsentDtoSchema>;
+export type CreateConsentDto = z.input<typeof CreateConsentDtoSchema>;
 
 /**
  * F40 Backend — FR-AUTH-08, Mục 28, Mục 29, D06 & E13 SRS:

@@ -11,6 +11,11 @@ import {
 } from '../../domain/ports/user.repository.port';
 import { IPassportRepository, PASSPORT_REPOSITORY } from '../../domain/ports/passport.repository.port';
 import {
+  ISocialIdentityVerifier,
+  SOCIAL_IDENTITY_VERIFIER,
+} from '../../domain/ports/social-identity-verifier.port';
+import { EMAIL_SENDER, IEmailSender } from '../../domain/ports/email-sender.port';
+import {
   OrganizationMembershipModel,
   OrganizationMembershipDocument,
 } from '../../infrastructure/persistence/organization.schema';
@@ -24,6 +29,7 @@ import {
 import {
   RegisterDto,
   LoginDto,
+  SocialLoginDto,
   RefreshTokenDto,
   SendOtpDto,
   VerifyOtpDto,
@@ -31,7 +37,7 @@ import {
   ResetPasswordDto,
   RequestAccountDeletionDto,
 } from '../dtos/auth.dto';
-import { DomainException, ErrorCode, CryptoService } from '@shared';
+import { DomainException, ErrorCode, CryptoService, sanitizePlainText } from '@shared';
 
 const REFRESH_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const DELETION_RETENTION_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
@@ -49,6 +55,12 @@ export class AuthUseCase {
     @Optional()
     @InjectModel(OrganizationMembershipModel.name)
     private readonly membershipModel?: Model<OrganizationMembershipDocument>,
+    @Optional()
+    @Inject(SOCIAL_IDENTITY_VERIFIER)
+    private readonly socialVerifier?: ISocialIdentityVerifier,
+    @Optional()
+    @Inject(EMAIL_SENDER)
+    private readonly emailSender?: IEmailSender,
   ) {}
 
   async register(dto: RegisterDto) {
@@ -72,17 +84,7 @@ export class AuthUseCase {
       status: 'PENDING_VERIFICATION',
     });
 
-    await this.userRepo.save(user);
-
-    const passport = new Passport(crypto.randomUUID(), {
-      studentId: userId,
-      profileVersion: 1,
-      fullName: user.fullName,
-      isLookingForTeammate: false,
-      isOpenForScholarship: false,
-      isOpenForMentoring: false,
-    });
-    await this.passportRepo.save(passport);
+    await this.saveNewStudent(user);
 
     return Object.freeze({
       userId: user.id,
@@ -107,29 +109,64 @@ export class AuthUseCase {
       throw new DomainException(ErrorCode.UNAUTHENTICATED, 'Email hoặc mật khẩu không đúng', 401);
     }
 
-    const familyId = crypto.randomUUID();
-    const tokens = await this.issueTokenPair(user, familyId);
+    return this.startSession(user);
+  }
 
-    // Look up active organization membership if user is an ORGANIZER (SCHOL-14)
-    let organizationId: string | undefined;
-    if (this.membershipModel && user.role === 'ORGANIZER') {
-      const activeMem = await this.membershipModel.findOne({ userId: user.id, status: 'ACTIVE' }).exec();
-      if (activeMem) {
-        organizationId = activeMem.organizationId;
+  /**
+   * FR-AUTH-02: Google/Facebook sign-in via Firebase. The account is matched by email, but an
+   * existing account is only linked when the provider verified that email (no takeover by email).
+   * A new account with an unverified email stays PENDING_VERIFICATION until the OTP step.
+   */
+  async socialLogin(dto: SocialLoginDto) {
+    if (!this.socialVerifier) {
+      throw new DomainException(
+        ErrorCode.UPSTREAM_UNAVAILABLE,
+        'Đăng nhập Google/Facebook chưa được cấu hình',
+        503,
+      );
+    }
+    const identity = await this.socialVerifier.verify(dto.idToken);
+    if (!identity.email) {
+      throw new DomainException(
+        ErrorCode.VALIDATION_ERROR,
+        'Tài khoản mạng xã hội không cung cấp email. Hãy cấp quyền email hoặc đăng ký bằng email',
+        400,
+      );
+    }
+    const normalizedEmail = identity.email.trim().toLowerCase();
+
+    let user = await this.userRepo.findByEmail(normalizedEmail);
+    if (!user) {
+      user = new User(crypto.randomUUID(), {
+        email: normalizedEmail,
+        normalizedEmail,
+        // Unknown random password: password login stays closed until the user sets one via forgot-password.
+        passwordHash: await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10),
+        fullName: sanitizePlainText(identity.name ?? '').slice(0, 100) || normalizedEmail.split('@')[0],
+        role: 'STUDENT',
+        status: identity.emailVerified ? 'ACTIVE' : 'PENDING_VERIFICATION',
+        firebaseUid: identity.uid,
+      });
+      await this.saveNewStudent(user);
+    } else {
+      const linkedToThisAccount = user.firebaseUid === identity.uid;
+      if (!linkedToThisAccount && !identity.emailVerified) {
+        throw DomainException.conflict(
+          ErrorCode.EMAIL_ALREADY_EXISTS,
+          'Email này đã có tài khoản Scholink. Hãy đăng nhập bằng mật khẩu hoặc bằng Google',
+        );
+      }
+      if (!linkedToThisAccount || (identity.emailVerified && user.status === 'PENDING_VERIFICATION')) {
+        user = user.withFirebaseLink(identity.uid, identity.emailVerified);
+        await this.userRepo.update(user);
       }
     }
 
-    return Object.freeze({
-      ...tokens,
-      user: {
-        id: user.id,
-        email: user.email,
-        fullName: user.fullName,
-        role: user.role,
-        status: user.status,
-        ...(organizationId ? { organizationId } : {}),
-      },
-    });
+    if (user.status === 'BLOCKED' || user.status === 'DELETED') {
+      throw DomainException.forbidden('Tài khoản đã bị khóa hoặc thu hồi quyền truy cập');
+    }
+
+    return this.startSession(user);
   }
 
   async refresh(dto: RefreshTokenDto) {
@@ -217,11 +254,13 @@ export class AuthUseCase {
   async sendOtp(dto: SendOtpDto) {
     const normalizedEmail = dto.email.trim().toLowerCase();
     const rawOtp = await this.issueOtp(normalizedEmail, dto.purpose);
+    const deliveryChannel = await this.dispatchOtpEmail(normalizedEmail, dto.purpose, rawOtp);
     return this.otpSentResponse(
       normalizedEmail,
       dto.purpose,
       rawOtp,
       'Mã OTP đã được phát hành và gửi tới email của bạn',
+      deliveryChannel,
     );
   }
 
@@ -269,11 +308,19 @@ export class AuthUseCase {
       this.logger.warn(`[ForgotPassword] Yêu cầu từ email không tồn tại hoặc đã xóa: ${normalizedEmail}`);
     }
 
+    const deliverableOtp = canReceiveOtp ? rawOtp : null;
+    const deliveryChannel = await this.dispatchOtpEmail(
+      normalizedEmail,
+      'RESET_PASSWORD',
+      deliverableOtp,
+    );
+
     return this.otpSentResponse(
       normalizedEmail,
       'RESET_PASSWORD',
-      canReceiveOtp ? rawOtp : null,
+      deliverableOtp,
       'Nếu email tồn tại trong hệ thống, mã OTP đặt lại mật khẩu đã được gửi',
+      deliveryChannel,
     );
   }
 
@@ -505,6 +552,45 @@ export class AuthUseCase {
     });
   }
 
+  private async saveNewStudent(user: User): Promise<void> {
+    await this.userRepo.save(user);
+    const passport = new Passport(crypto.randomUUID(), {
+      studentId: user.id,
+      profileVersion: 1,
+      fullName: user.fullName,
+      isLookingForTeammate: false,
+      isOpenForScholarship: false,
+      isOpenForMentoring: false,
+    });
+    await this.passportRepo.save(passport);
+  }
+
+  /** New token family + the user summary returned by every login flow. */
+  private async startSession(user: User) {
+    const tokens = await this.issueTokenPair(user, crypto.randomUUID());
+
+    // Look up active organization membership if user is an ORGANIZER (SCHOL-14)
+    let organizationId: string | undefined;
+    if (this.membershipModel && user.role === 'ORGANIZER') {
+      const activeMem = await this.membershipModel.findOne({ userId: user.id, status: 'ACTIVE' }).exec();
+      if (activeMem) {
+        organizationId = activeMem.organizationId;
+      }
+    }
+
+    return Object.freeze({
+      ...tokens,
+      user: {
+        id: user.id,
+        email: user.email,
+        fullName: user.fullName,
+        role: user.role,
+        status: user.status,
+        ...(organizationId ? { organizationId } : {}),
+      },
+    });
+  }
+
   /** Áp cooldown/khóa rồi lưu OTP mới (chỉ lưu bản băm). Trả về mã gốc. */
   private async issueOtp(normalizedEmail: string, purpose: SendOtpDto['purpose']): Promise<string> {
     const now = new Date();
@@ -523,15 +609,55 @@ export class AuthUseCase {
     return rawOtp;
   }
 
+  private async dispatchOtpEmail(
+    normalizedEmail: string,
+    purpose: 'VERIFY_EMAIL' | 'RESET_PASSWORD',
+    rawOtp: string | null,
+  ): Promise<'SMTP' | 'DEV_PREVIEW' | 'NONE'> {
+    const isDevOrTest =
+      process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test';
+    const hasConfiguredSender = Boolean(this.emailSender?.isConfigured);
+
+    if (this.emailSender && !hasConfiguredSender && !isDevOrTest) {
+      await this.userRepo.deleteOtpRecord(normalizedEmail, purpose).catch(() => {});
+      throw new DomainException(
+        ErrorCode.UPSTREAM_UNAVAILABLE,
+        'Dịch vụ gửi email OTP chưa được cấu hình trên máy chủ',
+        503,
+      );
+    }
+
+    if (this.emailSender && hasConfiguredSender) {
+      if (rawOtp) {
+        try {
+          await this.emailSender.sendOtpEmail({
+            to: normalizedEmail,
+            otpCode: rawOtp,
+            purpose,
+            expiresInMinutes: Math.floor(OTP_TTL_MS / 60000),
+          });
+        } catch (err) {
+          await this.userRepo.deleteOtpRecord(normalizedEmail, purpose).catch(() => {});
+          throw err;
+        }
+      }
+      return 'SMTP';
+    }
+
+    return isDevOrTest ? 'DEV_PREVIEW' : 'NONE';
+  }
+
   /** [rawOtp] là null khi không có ai nhận mã, nên không hiện gợi ý ở môi trường dev. */
   private otpSentResponse(
     normalizedEmail: string,
     purpose: SendOtpDto['purpose'],
     rawOtp: string | null,
     message: string,
+    deliveryChannel: 'SMTP' | 'DEV_PREVIEW' | 'NONE' = 'NONE',
   ) {
-    const isDevOrTest = process.env.NODE_ENV !== 'production';
-    if (isDevOrTest && rawOtp) {
+    const isDevOrTest =
+      process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test';
+    if (isDevOrTest && rawOtp && deliveryChannel !== 'SMTP') {
       this.logger.log(`[OTP-${purpose}] Email=${normalizedEmail} OTP=${rawOtp} (TTL=300s)`);
     }
 
@@ -543,6 +669,7 @@ export class AuthUseCase {
       cooldownSeconds: Math.floor(OTP_COOLDOWN_MS / 1000),
       message,
       devOtpPreview: isDevOrTest && rawOtp ? rawOtp : '',
+      deliveryChannel,
     });
   }
 
@@ -551,6 +678,75 @@ export class AuthUseCase {
     purpose: 'VERIFY_EMAIL' | 'RESET_PASSWORD',
     otpCode: string,
   ): Promise<void> {
+    const now = new Date();
+    const candidateHash = this.cryptoService.sha256(
+      `${normalizedEmail}:${purpose}:${otpCode.trim()}`,
+    );
+
+    if (this.userRepo.claimOtpAttempt) {
+      const claimed = await this.userRepo.claimOtpAttempt(normalizedEmail, purpose, now);
+      if (!claimed) {
+        const existing = await this.userRepo.findOtpRecord(normalizedEmail, purpose);
+        if (!existing) {
+          throw new DomainException(
+            ErrorCode.OTP_INVALID,
+            'Mã OTP không tồn tại hoặc đã được sử dụng',
+            400,
+          );
+        }
+        if (existing.lockedUntil && now < existing.lockedUntil) {
+          throw new DomainException(
+            ErrorCode.OTP_LOCKED,
+            'Mã OTP đã bị khóa 15 phút do nhập sai quá 5 lần',
+            429,
+          );
+        }
+        if (now > existing.expiresAt) {
+          throw new DomainException(
+            ErrorCode.OTP_EXPIRED,
+            'Mã OTP đã hết hạn (quá 5 phút), vui lòng yêu cầu mã mới',
+            400,
+          );
+        }
+        throw new DomainException(
+          ErrorCode.OTP_LOCKED,
+          'Bạn đã nhập sai OTP 5 lần liên tiếp. Chức năng OTP bị khóa trong 15 phút',
+          429,
+        );
+      }
+
+      const expectedBuf = Buffer.from(claimed.otpHash, 'utf8');
+      const actualBuf = Buffer.from(candidateHash, 'utf8');
+      const matched =
+        expectedBuf.length === actualBuf.length &&
+        crypto.timingSafeEqual(expectedBuf, actualBuf);
+
+      if (!matched) {
+        if (claimed.lockedUntil && now < claimed.lockedUntil) {
+          throw new DomainException(
+            ErrorCode.OTP_LOCKED,
+            'Bạn đã nhập sai OTP 5 lần liên tiếp. Chức năng OTP bị khóa trong 15 phút',
+            429,
+          );
+        }
+        throw new DomainException(
+          ErrorCode.OTP_INVALID,
+          `Mã OTP không chính xác (đã thử ${claimed.attempts}/5 lần)`,
+          400,
+        );
+      }
+
+      const deleted = await this.userRepo.deleteOtpRecord(normalizedEmail, purpose);
+      if (deleted === false) {
+        throw new DomainException(
+          ErrorCode.OTP_INVALID,
+          'Mã OTP không tồn tại hoặc đã được sử dụng',
+          400,
+        );
+      }
+      return;
+    }
+
     const record = await this.userRepo.findOtpRecord(normalizedEmail, purpose);
     if (!record) {
       throw new DomainException(
@@ -560,10 +756,7 @@ export class AuthUseCase {
       );
     }
 
-    const candidateHash = this.cryptoService.sha256(
-      `${normalizedEmail}:${purpose}:${otpCode.trim()}`,
-    );
-    const { matched, updatedRecord } = record.verifyAttempt(candidateHash, new Date());
+    const { matched, updatedRecord } = record.verifyAttempt(candidateHash, now);
 
     if (!matched) {
       await this.userRepo.saveOtpRecord(updatedRecord);
@@ -610,8 +803,10 @@ export class AuthUseCase {
     }
 
     // FR-AUTH-04: JwtAuthGuard chỉ nhận typ=access, nên refresh token không gọi được API
-    const accessToken = this.jwtService.sign({ ...payload, typ: 'access' }, { expiresIn: '15m' } as any);
-    const refreshToken = this.jwtService.sign({ ...payload, typ: 'refresh' }, { expiresIn: '7d' } as any);
+    const accessExpiresIn = process.env.JWT_EXPIRES_IN || '15m';
+    const refreshExpiresIn = process.env.JWT_REFRESH_EXPIRES_IN || '7d';
+    const accessToken = this.jwtService.sign({ ...payload, typ: 'access' }, { expiresIn: accessExpiresIn } as any);
+    const refreshToken = this.jwtService.sign({ ...payload, typ: 'refresh' }, { expiresIn: refreshExpiresIn } as any);
     const tokenHash = this.cryptoService.sha256(refreshToken);
 
     await this.userRepo.saveSession({

@@ -2,11 +2,14 @@ import {
   Controller,
   Get,
   Post,
+  Patch,
+  Delete,
   Body,
   Param,
   Req,
   UseGuards,
   Headers,
+  HttpException,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiHeader } from '@nestjs/swagger';
 import {
@@ -23,6 +26,12 @@ async function forwardCollab(path: string, options: RequestInit = {}) {
   const url = `${COLLAB_URL()}${path}`;
   const res = await fetch(url, options);
   const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new HttpException(
+      data ?? { error: { code: 'UPSTREAM_ERROR', message: res.statusText } },
+      res.status,
+    );
+  }
   return data;
 }
 
@@ -48,6 +57,25 @@ export class GatewayTeamController {
         'Content-Type': 'application/json',
         Authorization: auth,
         'Idempotency-Key': idem,
+      },
+      body: JSON.stringify(body),
+    });
+  }
+
+  @Patch(':id')
+  @Roles('STUDENT')
+  @ApiOperation({ summary: 'Chỉnh sửa thông tin đội thi (Chỉ Trưởng đội)' })
+  @ApiResponse({ status: 200, description: 'Cập nhật đội thành công' })
+  async updateTeam(
+    @Param('id') teamId: string,
+    @Headers('authorization') auth: string,
+    @Body() body: any,
+  ) {
+    return forwardCollab(`/api/v1/teams/${teamId}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: auth,
       },
       body: JSON.stringify(body),
     });
@@ -280,6 +308,22 @@ export class GatewayTeamController {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        Authorization: auth,
+      },
+    });
+  }
+
+  @Delete(':id')
+  @Roles('STUDENT', 'ADMIN')
+  @ApiOperation({ summary: 'Giải tán và xóa đội thi (Chỉ Trưởng đội)' })
+  @ApiResponse({ status: 200, description: 'Đã giải tán và xóa đội thi' })
+  async deleteTeam(
+    @Param('id') id: string,
+    @Headers('authorization') auth: string,
+  ) {
+    return forwardCollab(`/api/v1/teams/${id}`, {
+      method: 'DELETE',
+      headers: {
         Authorization: auth,
       },
     });

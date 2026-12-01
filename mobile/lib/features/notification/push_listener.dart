@@ -32,6 +32,8 @@ class PushListener {
   Future<void> start(String userId, {void Function()? onReceived}) async {
     if (_userId == userId && _sub != null) {
       _onReceived = onReceived ?? _onReceived;
+      // N2: back in the foreground after the socket dropped (or the first connect failed).
+      if (!_mqtt.isConnected) await _mqtt.connect(userId);
       return;
     }
     await stop();
@@ -41,7 +43,10 @@ class PushListener {
     if (!_mqtt.isConnected) {
       // MqttManager subscribes users/<userId>/notifications when it connects.
       final bool ok = await _mqtt.connect(userId);
-      if (!ok) debugPrint('[Push] MQTT chưa kết nối được; nhắc hạn vẫn có trong Hộp thư.');
+      if (!ok) {
+        debugPrint(
+            '[Push] MQTT chưa kết nối được; nhắc hạn vẫn có trong Hộp thư.');
+      }
     } else {
       _mqtt.subscribe('users/$userId/notifications');
     }
@@ -67,7 +72,20 @@ class PushListener {
       return;
     }
     if (decoded is! Map) return;
-    final String key = (decoded['notificationKey'] ?? decoded['notificationId'] ?? '').toString();
+    await _show(decoded);
+  }
+
+  /// An FCM message received while the app is open. MQTT may deliver the same notification:
+  /// the shared key shows it once.
+  Future<void> showRemote(Map<String, dynamic> data) async {
+    if (_userId == null) return;
+    await _show(data);
+  }
+
+  Future<void> _show(Map<dynamic, dynamic> decoded) async {
+    final String key =
+        (decoded['notificationKey'] ?? decoded['notificationId'] ?? '')
+            .toString();
     final String title = (decoded['title'] ?? '').toString();
     if (key.isEmpty || title.isEmpty || !_shown.add(key)) return;
 

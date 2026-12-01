@@ -8,8 +8,6 @@ import '../../../core/constants/app_colors.dart';
 /// label 12/16 Inter, input 48px high with 4px radius and #C7C4D8 border,
 /// 16px leading icon, primary action 48px high with 6px radius.
 
-const String _brandFont = 'Be Vietnam Pro';
-const String _bodyFont = 'Inter';
 
 /// Figma 202:5465 - Header with Scholink brand. Shows a back button when [onBack] is set.
 class AuthHeader extends StatelessWidget {
@@ -32,7 +30,8 @@ class AuthHeader extends StatelessWidget {
             IconButton(
               tooltip: 'Quay lại',
               onPressed: onBack,
-              icon: const Icon(Icons.arrow_back_rounded, color: AppColors.textPrimary, size: 22),
+              icon: const Icon(Icons.arrow_back_rounded,
+                  color: AppColors.textPrimary, size: 22),
             ),
           ClipRRect(
             borderRadius: BorderRadius.circular(6),
@@ -41,12 +40,14 @@ class AuthHeader extends StatelessWidget {
               width: 32,
               height: 32,
               fit: BoxFit.contain,
-              errorBuilder: (BuildContext context, Object error, StackTrace? stack) {
+              errorBuilder:
+                  (BuildContext context, Object error, StackTrace? stack) {
                 return Container(
                   width: 32,
                   height: 32,
                   color: AppColors.primaryLight,
-                  child: const Icon(Icons.school_rounded, size: 20, color: AppColors.primary),
+                  child: const Icon(Icons.school_rounded,
+                      size: 20, color: AppColors.primary),
                 );
               },
             ),
@@ -59,7 +60,6 @@ class AuthHeader extends StatelessWidget {
               Text(
                 'Scholink',
                 style: TextStyle(
-                  fontFamily: _brandFont,
                   fontSize: 18,
                   fontWeight: FontWeight.w600,
                   height: 24 / 18,
@@ -69,7 +69,6 @@ class AuthHeader extends StatelessWidget {
               Text(
                 'Cơ hội cho sinh viên',
                 style: TextStyle(
-                  fontFamily: _bodyFont,
                   fontSize: 11,
                   height: 14 / 11,
                   color: AppColors.textSecondary,
@@ -100,8 +99,10 @@ class AuthScaffold extends StatelessWidget {
             AuthHeader(onBack: onBack),
             Expanded(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: _withGaps(children, 20),
@@ -139,20 +140,19 @@ class AuthTitle extends StatelessWidget {
         Text(
           title,
           style: const TextStyle(
-            fontFamily: _brandFont,
-            fontSize: 20,
+            fontSize: 18,
             fontWeight: FontWeight.w700,
-            height: 28 / 20,
+            letterSpacing: -0.3,
+            height: 1.25,
             color: AppColors.textPrimary,
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         Text(
           subtitle,
           style: const TextStyle(
-            fontFamily: _bodyFont,
-            fontSize: 14,
-            height: 20 / 14,
+            fontSize: 12.5,
+            height: 1.4,
             color: AppColors.textSecondary,
           ),
         ),
@@ -161,7 +161,7 @@ class AuthTitle extends StatelessWidget {
   }
 }
 
-/// Column of form fields separated by 16px (Figma 202:5478).
+/// Column of form fields separated by 14px (Figma 202:5478).
 class AuthFormSection extends StatelessWidget {
   final List<Widget> children;
 
@@ -171,7 +171,7 @@ class AuthFormSection extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: _withGaps(children, 16),
+      children: _withGaps(children, 14),
     );
   }
 }
@@ -221,8 +221,9 @@ class AuthTextField extends StatefulWidget {
 class _AuthTextFieldState extends State<AuthTextField> {
   bool _obscured = true;
 
-  OutlineInputBorder _border(Color color, [double width = 1]) => OutlineInputBorder(
-        borderRadius: BorderRadius.circular(4),
+  OutlineInputBorder _border(Color color, [double width = 0.8]) =>
+      OutlineInputBorder(
+        borderRadius: BorderRadius.circular(9),
         borderSide: BorderSide(color: color, width: width),
       );
 
@@ -234,13 +235,12 @@ class _AuthTextFieldState extends State<AuthTextField> {
         Text(
           widget.label,
           style: const TextStyle(
-            fontFamily: _bodyFont,
             fontSize: 12,
             height: 16 / 12,
             color: AppColors.textPrimary,
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 5),
         TextField(
           controller: widget.controller,
           enabled: widget.enabled,
@@ -254,9 +254,7 @@ class _AuthTextFieldState extends State<AuthTextField> {
           maxLength: widget.maxLength,
           inputFormatters: widget.inputFormatters,
           style: const TextStyle(
-            fontFamily: _bodyFont,
-            fontSize: 14,
-            height: 20 / 14,
+            fontSize: 13,
             color: AppColors.textPrimary,
           ),
           decoration: InputDecoration(
@@ -266,27 +264,35 @@ class _AuthTextFieldState extends State<AuthTextField> {
             filled: true,
             fillColor: AppColors.surface,
             isDense: true,
-            contentPadding: EdgeInsets.symmetric(vertical: 14, horizontal: widget.icon == null ? 12 : 0),
-            prefixIcon: widget.icon == null ? null : Icon(widget.icon, size: 16, color: AppColors.textMuted),
-            prefixIconConstraints: const BoxConstraints(minWidth: 38, minHeight: 46),
+            contentPadding: EdgeInsets.symmetric(
+                vertical: 11, horizontal: widget.icon == null ? 12 : 0),
+            prefixIcon: widget.icon == null
+                ? null
+                : Icon(widget.icon, size: 16, color: AppColors.textMuted),
+            prefixIconConstraints:
+                const BoxConstraints(minWidth: 36, minHeight: 42),
             suffixIcon: widget.obscurable
                 ? IconButton(
                     tooltip: _obscured ? 'Hiện mật khẩu' : 'Ẩn mật khẩu',
                     icon: Icon(
-                      _obscured ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                      _obscured
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
                       size: 16,
                       color: AppColors.textMuted,
                     ),
                     onPressed: () => setState(() => _obscured = !_obscured),
                   )
                 : null,
-            hintStyle: const TextStyle(fontFamily: _bodyFont, fontSize: 14, color: AppColors.textMuted),
-            border: _border(AppColors.border),
-            enabledBorder: _border(AppColors.border),
+            hintStyle: const TextStyle(
+                fontSize: 13,
+                color: AppColors.textMuted),
+            border: _border(const Color(0xFFE2E8F0)),
+            enabledBorder: _border(const Color(0xFFE2E8F0)),
             disabledBorder: _border(AppColors.borderLight),
-            focusedBorder: _border(AppColors.primary, 1.5),
+            focusedBorder: _border(AppColors.primary, 1.3),
             errorBorder: _border(AppColors.error),
-            focusedErrorBorder: _border(AppColors.error, 1.5),
+            focusedErrorBorder: _border(AppColors.error, 1.3),
           ),
         ),
       ],
@@ -294,7 +300,7 @@ class _AuthTextFieldState extends State<AuthTextField> {
   }
 }
 
-/// Figma 202:5495 - Small muted helper text (11/14 semibold).
+/// Figma 202:5495 - Small muted helper text (10.5/14 semibold).
 class AuthHelperText extends StatelessWidget {
   final String text;
 
@@ -305,8 +311,7 @@ class AuthHelperText extends StatelessWidget {
     return Text(
       text,
       style: const TextStyle(
-        fontFamily: _bodyFont,
-        fontSize: 11,
+        fontSize: 10.5,
         fontWeight: FontWeight.w600,
         height: 14 / 11,
         color: AppColors.textMuted,
@@ -340,21 +345,22 @@ class AuthPrimaryButton extends StatelessWidget {
         disabledBackgroundColor: AppColors.primary.withValues(alpha: 0.5),
         disabledForegroundColor: AppColors.textOnPrimary,
         elevation: 0,
-        minimumSize: const Size.fromHeight(48),
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+        minimumSize: const Size.fromHeight(42),
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
       child: isLoading
           ? const SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.textOnPrimary),
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(
+                  strokeWidth: 2, color: AppColors.textOnPrimary),
             )
           : Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: <Widget>[
                 Icon(icon, size: 16),
-                const SizedBox(width: 8),
+                const SizedBox(width: 7),
                 // Flexible so long labels ellipsize when the button shares a row (e.g. with "Quay lại").
                 Flexible(
                   child: Text(
@@ -362,10 +368,10 @@ class AuthPrimaryButton extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontFamily: _bodyFont,
-                      fontSize: 14,
+                      fontSize: 13.5,
                       fontWeight: FontWeight.w600,
-                      height: 20 / 14,
+                      letterSpacing: -0.1,
+                      height: 1.35,
                     ),
                   ),
                 ),
@@ -376,11 +382,13 @@ class AuthPrimaryButton extends StatelessWidget {
 }
 
 /// Figma 202:5509 - "hoặc đăng ký bằng" + Google button.
-/// Google OAuth is deferred out of the 5-week MVP, so tapping explains that.
+/// Social sign-in lives on the login screen and creates the account on first use (FR-AUTH-02),
+/// so [onTap] goes there.
 class AuthGoogleSection extends StatelessWidget {
   final String caption;
+  final VoidCallback? onTap;
 
-  const AuthGoogleSection({super.key, required this.caption});
+  const AuthGoogleSection({super.key, required this.caption, this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -391,33 +399,27 @@ class AuthGoogleSection extends StatelessWidget {
           caption,
           textAlign: TextAlign.center,
           style: const TextStyle(
-            fontFamily: _bodyFont,
-            fontSize: 12,
+            fontSize: 11,
             height: 16 / 12,
             color: AppColors.textMuted,
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         Material(
           color: AppColors.googleButtonBackground,
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(10),
           child: InkWell(
-            borderRadius: BorderRadius.circular(6),
-            onTap: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Đăng nhập bằng Google chưa có trong bản MVP.')),
-              );
-            },
+            borderRadius: BorderRadius.circular(10),
+            onTap: onTap,
             child: const SizedBox(
-              height: 48,
+              height: 42,
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: <Widget>[
                   Text(
                     'G',
                     style: TextStyle(
-                      fontFamily: _bodyFont,
-                      fontSize: 18,
+                      fontSize: 16,
                       fontWeight: FontWeight.w700,
                       color: AppColors.primary,
                     ),
@@ -426,10 +428,9 @@ class AuthGoogleSection extends StatelessWidget {
                   Text(
                     'Tiếp tục với Google',
                     style: TextStyle(
-                      fontFamily: _bodyFont,
-                      fontSize: 14,
+                      fontSize: 13,
                       fontWeight: FontWeight.w600,
-                      height: 20 / 14,
+                      letterSpacing: -0.1,
                       color: AppColors.textPrimary,
                     ),
                   ),
@@ -449,7 +450,11 @@ class AuthLinkText extends StatelessWidget {
   final String link;
   final VoidCallback onTap;
 
-  const AuthLinkText({super.key, required this.prefix, required this.link, required this.onTap});
+  const AuthLinkText(
+      {super.key,
+      required this.prefix,
+      required this.link,
+      required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -458,20 +463,19 @@ class AuthLinkText extends StatelessWidget {
         borderRadius: BorderRadius.circular(4),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
+          padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 8),
           child: Text.rich(
             TextSpan(
               style: const TextStyle(
-                fontFamily: _bodyFont,
-                fontSize: 14,
-                height: 20 / 14,
+                fontSize: 12.5,
                 color: AppColors.textSecondary,
               ),
               children: <InlineSpan>[
                 TextSpan(text: prefix),
                 TextSpan(
                   text: link,
-                  style: const TextStyle(fontWeight: FontWeight.w600, color: AppColors.primary),
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w600, color: AppColors.primary),
                 ),
               ],
             ),
@@ -490,14 +494,18 @@ class AuthMessageBanner extends StatelessWidget {
   final String message;
   final AuthBannerTone tone;
 
-  const AuthMessageBanner({super.key, required this.message, this.tone = AuthBannerTone.error});
+  const AuthMessageBanner(
+      {super.key, required this.message, this.tone = AuthBannerTone.error});
 
   @override
   Widget build(BuildContext context) {
     final (Color color, IconData icon) = switch (tone) {
       AuthBannerTone.error => (AppColors.error, Icons.error_outline_rounded),
       AuthBannerTone.info => (AppColors.primary, Icons.info_outline_rounded),
-      AuthBannerTone.success => (AppColors.success, Icons.check_circle_outline_rounded),
+      AuthBannerTone.success => (
+          AppColors.success,
+          Icons.check_circle_outline_rounded
+        ),
     };
     return Container(
       padding: const EdgeInsets.all(10),
@@ -514,7 +522,10 @@ class AuthMessageBanner extends StatelessWidget {
           Expanded(
             child: Text(
               message,
-              style: TextStyle(fontFamily: _bodyFont, fontSize: 12, height: 18 / 12, color: color),
+              style: TextStyle(
+                  fontSize: 12,
+                  height: 18 / 12,
+                  color: color),
             ),
           ),
         ],
@@ -599,10 +610,15 @@ class _OtpCodeFieldState extends State<OtpCodeField> {
                 maxLength: OtpCodeField.length,
                 showCursor: false,
                 enableInteractiveSelection: false,
-                inputFormatters: <TextInputFormatter>[FilteringTextInputFormatter.digitsOnly],
-                decoration: const InputDecoration(counterText: '', border: InputBorder.none),
+                inputFormatters: <TextInputFormatter>[
+                  FilteringTextInputFormatter.digitsOnly
+                ],
+                decoration: const InputDecoration(
+                    counterText: '', border: InputBorder.none),
                 onChanged: (String value) {
-                  if (value.length == OtpCodeField.length) widget.onCompleted?.call(value);
+                  if (value.length == OtpCodeField.length) {
+                    widget.onCompleted?.call(value);
+                  }
                 },
               ),
             ),
@@ -612,7 +628,8 @@ class _OtpCodeFieldState extends State<OtpCodeField> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: List<Widget>.generate(OtpCodeField.length, (int i) {
                 final bool filled = i < code.length;
-                final bool active = _focusNode.hasFocus && i == code.length.clamp(0, OtpCodeField.length - 1);
+                final bool active = _focusNode.hasFocus &&
+                    i == code.length.clamp(0, OtpCodeField.length - 1);
                 final Color borderColor = widget.hasError
                     ? AppColors.error
                     : active
@@ -623,14 +640,16 @@ class _OtpCodeFieldState extends State<OtpCodeField> {
                   height: 52,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: widget.enabled ? AppColors.surface : AppColors.borderLight,
+                    color: widget.enabled
+                        ? AppColors.surface
+                        : AppColors.borderLight,
                     borderRadius: BorderRadius.circular(4),
-                    border: Border.all(color: borderColor, width: active ? 1.5 : 1),
+                    border:
+                        Border.all(color: borderColor, width: active ? 1.5 : 1),
                   ),
                   child: Text(
                     filled ? code[i] : '',
                     style: const TextStyle(
-                      fontFamily: _bodyFont,
                       fontSize: 20,
                       fontWeight: FontWeight.w600,
                       color: AppColors.textPrimary,
@@ -662,12 +681,15 @@ class OtpResendRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bool canResend = secondsLeft <= 0 && !isSending;
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
+    return Wrap(
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: <Widget>[
         const Text(
           'Chưa nhận được mã? ',
-          style: TextStyle(fontFamily: _bodyFont, fontSize: 14, color: AppColors.textSecondary),
+          style: TextStyle(
+              fontSize: 13.5,
+              color: AppColors.textSecondary),
         ),
         TextButton(
           onPressed: canResend ? onResend : null,
@@ -683,14 +705,165 @@ class OtpResendRow extends StatelessWidget {
                     ? 'Gửi lại sau ${secondsLeft}s'
                     : 'Gửi lại mã',
             style: TextStyle(
-              fontFamily: _bodyFont,
-              fontSize: 14,
+              fontSize: 13.5,
               fontWeight: FontWeight.w600,
               color: canResend ? AppColors.primary : AppColors.textMuted,
             ),
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Delivery info & live expiration countdown card for Email OTP flows.
+class OtpDeliveryStatusCard extends StatelessWidget {
+  final String email;
+  final bool isEmailDelivered;
+  final String formattedExpiresLeft;
+  final bool isExpired;
+  final bool hasActiveTicket;
+
+  const OtpDeliveryStatusCard({
+    super.key,
+    required this.email,
+    required this.isEmailDelivered,
+    required this.formattedExpiresLeft,
+    required this.isExpired,
+    this.hasActiveTicket = true,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final Color accent = isExpired ? AppColors.error : AppColors.primary;
+    final Color bg = isExpired
+        ? AppColors.error.withValues(alpha: 0.06)
+        : AppColors.cardInfoBackground;
+    final Color border = isExpired
+        ? AppColors.error.withValues(alpha: 0.25)
+        : AppColors.primary.withValues(alpha: 0.18);
+
+    return Container(
+      key: const Key('otp_delivery_status_card'),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(
+                isEmailDelivered
+                    ? Icons.mark_email_read_outlined
+                    : Icons.schedule_rounded,
+                size: 18,
+                color: accent,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  isEmailDelivered
+                      ? 'Đã gửi mã xác thực qua Email'
+                      : 'Mã OTP có hiệu lực tạm thời',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: accent,
+                  ),
+                ),
+              ),
+              if (hasActiveTicket)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: accent.withValues(alpha: 0.25)),
+                  ),
+                  child: Text(
+                    isExpired ? 'Đã hết hạn' : 'Còn $formattedExpiresLeft',
+                    key: const Key('otp_expiry_timer'),
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: accent,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            isExpired
+                ? 'Mã OTP đã hết hạn. Hãy bấm "Gửi lại mã" để nhận mã mới tại $email.'
+                : isEmailDelivered
+                    ? 'Vui lòng mở hộp thư $email (kiểm tra cả mục Spam / Quảng cáo) để lấy mã 6 chữ số.'
+                    : 'Nhập mã 6 chữ số được cấp cho $email (tối đa 5 lần nhập sai).',
+            style: const TextStyle(
+              fontSize: 12,
+              height: 1.4,
+              color: AppColors.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One-tap clipboard paste button that extracts a 6-digit OTP code.
+class OtpPasteButton extends StatelessWidget {
+  final bool enabled;
+  final ValueChanged<String> onPasted;
+
+  const OtpPasteButton({
+    super.key,
+    required this.enabled,
+    required this.onPasted,
+  });
+
+  Future<void> _pasteFromClipboard(BuildContext context) async {
+    final ClipboardData? data = await Clipboard.getData(Clipboard.kTextPlain);
+    final String raw = data?.text ?? '';
+    final RegExpMatch? match = RegExp(r'\d{6}').firstMatch(raw);
+    if (!context.mounted) return;
+    if (match == null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Chưa tìm thấy mã OTP 6 chữ số trong bộ nhớ tạm.'),
+          ),
+        );
+      return;
+    }
+    onPasted(match.group(0)!);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerRight,
+      child: TextButton.icon(
+        key: const Key('otp_paste_button'),
+        onPressed: enabled ? () => _pasteFromClipboard(context) : null,
+        icon: const Icon(Icons.content_paste_rounded, size: 16),
+        label: const Text(
+          'Dán mã OTP',
+          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+        ),
+        style: TextButton.styleFrom(
+          foregroundColor: AppColors.primary,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          minimumSize: const Size(0, 32),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+      ),
     );
   }
 }

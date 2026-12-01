@@ -1,12 +1,26 @@
 import { z } from 'zod';
 
+const EXAMPLE_SECRETS = new Set([
+  'scholink-super-secret-jwt-key-minimum-32-chars-long!',
+  'scholink-pii-secret-encryption-key-32ch!',
+]);
+
 const secretStringSchema = (name: string) =>
   z
-    .string({ required_error: `Biến môi trường ${name} là bắt buộc (không được để trống)` })
+    .string({
+      error: (issue) =>
+        issue.input === undefined
+          ? `Biến môi trường ${name} là bắt buộc (không được để trống)`
+          : undefined,
+    })
     .min(32, `Biến môi trường ${name} phải có độ dài tối thiểu 32 ký tự`)
     .refine(
       (val) => !val.startsWith('<REPLACE_') && !val.toLowerCase().startsWith('replace_with_'),
       `Biến môi trường ${name} đang chứa giá trị mẫu (placeholder) chưa được cấu hình thực tế`,
+    )
+    .refine(
+      (val) => !EXAMPLE_SECRETS.has(val.trim()),
+      `Biến môi trường ${name} đang dùng giá trị mẫu từ .env.example, vui lòng thay bằng secret riêng`,
     );
 
 export const EnvSchema = z.object({
@@ -32,7 +46,7 @@ export type ValidatedEnv = z.infer<typeof EnvSchema>;
 export function requireJwtSecret(value: string | undefined): string {
   const parsed = secretStringSchema('JWT_SECRET').safeParse(value);
   if (!parsed.success) {
-    throw new Error(`Khởi động thất bại: ${parsed.error.errors[0].message}`);
+    throw new Error(`Khởi động thất bại: ${parsed.error.issues[0].message}`);
   }
   return parsed.data;
 }
@@ -40,7 +54,7 @@ export function requireJwtSecret(value: string | undefined): string {
 export function validateEnv(config: Record<string, unknown>): ValidatedEnv {
   const parsed = EnvSchema.safeParse(config);
   if (!parsed.success) {
-    const formattedErrors = parsed.error.errors
+    const formattedErrors = parsed.error.issues
       .map((err) => `[${err.path.join('.')}] ${err.message}`)
       .join('; ');
     throw new Error(`Khởi động thất bại do cấu hình môi trường (.env) không hợp lệ: ${formattedErrors}`);

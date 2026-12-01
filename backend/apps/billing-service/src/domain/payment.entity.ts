@@ -1,12 +1,14 @@
 import { AggregateRoot } from '@shared';
 
-export type PaymentStatus = 'CREATED' | 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'EXPIRED';
+export type PaymentStatus = 'CREATED' | 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'EXPIRED' | 'CANCELLED';
 
 export interface PaymentOrderProps {
   userId: string;
   amountVnd: number;
   provider: string;
+  orderCode?: number;
   checkoutUrl?: string;
+  qrCode?: string;
   status: PaymentStatus;
   idempotencyKey?: string;
   createdAt?: Date;
@@ -30,6 +32,10 @@ export class PaymentOrder extends AggregateRoot<string> {
     return this._props.amountVnd;
   }
 
+  get orderCode(): number | undefined {
+    return this._props.orderCode;
+  }
+
   get status(): PaymentStatus {
     return this._props.status;
   }
@@ -45,6 +51,16 @@ export class PaymentOrder extends AggregateRoot<string> {
 
   public markFailed(): void {
     this._props.status = 'FAILED';
+    this.incrementVersion();
+  }
+
+  public markCancelled(): void {
+    this._props.status = 'CANCELLED';
+    this.incrementVersion();
+  }
+
+  public markExpired(): void {
+    this._props.status = 'EXPIRED';
     this.incrementVersion();
   }
 }

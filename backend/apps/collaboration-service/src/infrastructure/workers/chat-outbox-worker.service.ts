@@ -35,7 +35,12 @@ export class ChatOutboxWorkerService implements OnModuleInit, OnModuleDestroy {
 
     let processedCount = 0;
     try {
-      const records = await this.chatRepo.findPendingOutboxEvents(20);
+      const repoWithClaim = this.chatRepo as IChatRepository & {
+        claimPendingOutboxEvents?: (limit?: number) => Promise<any[]>;
+      };
+      const records = repoWithClaim.claimPendingOutboxEvents
+        ? await repoWithClaim.claimPendingOutboxEvents(20)
+        : await this.chatRepo.findPendingOutboxEvents(20);
       if (records.length === 0) {
         return 0;
       }
@@ -67,6 +72,16 @@ export class ChatOutboxWorkerService implements OnModuleInit, OnModuleDestroy {
    * Publish event to MQTT broker & coordinate with Notification Service
    */
   private async publishEvent(record: any): Promise<void> {
+    // T6: Xử lý sự kiện Team (TEAM_JOIN_REQUEST, TEAM_JOIN_REVIEWED)
+    if (
+      record.aggregateType === 'TEAM' ||
+      record.eventType === 'TEAM_JOIN_REQUEST' ||
+      record.eventType === 'TEAM_JOIN_REVIEWED'
+    ) {
+      await this.notifyTeamEvent(record);
+      return;
+    }
+
     const payload = record.payload;
     const roomId = record.aggregateId;
 
@@ -94,14 +109,51 @@ export class ChatOutboxWorkerService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * T6: Dispatch Team events (Join Request, Review) to Notification Service
+   */
+  private async notifyTeamEvent(record: any): Promise<void> {
+    const notiUrl = this.configService.get<string>('NOTIFICATION_SERVICE_URL', 'http://localhost:3005');
+    const payload = record.payload;
+
+    try {
+      if (process.env.NODE_ENV !== 'test') {
+        await fetch(`${notiUrl}/api/v1/notifications/transactional`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            userId: payload.userId,
+            businessKey: payload.businessKey,
+            type: payload.type,
+            title: payload.title,
+            body: payload.body,
+            refUrl: payload.refUrl,
+          }),
+        }).catch((err) => {
+          this.logger.warn(`[OutboxWorker] Lỗi gửi thông báo transactional: ${err.message}`);
+        });
+      }
+    } catch {
+      // Fail-safe notification dispatch
+    }
+  }
+
+  /**
    * Dispatch payload to broker (e.g. EMQX HTTP API or internal message bus)
    */
   private async dispatchToBroker(topic: string, data: any): Promise<void> {
     const emqxApiUrl = this.configService.get<string>('EMQX_API_URL', 'http://localhost:18083/api/v5');
-    // Best-effort HTTP publish to EMQX or simulated local broker
+    const emqxUser = this.configService.get<string>('EMQX_API_USERNAME') || this.configService.get<string>('EMQX_API_KEY');
+    const emqxPass = this.configService.get<string>('EMQX_API_PASSWORD') || this.configService.get<string>('EMQX_API_SECRET');
+    if (!emqxUser || !emqxPass) {
+      if (process.env.NODE_ENV !== 'test') {
+        this.logger.debug('[OutboxWorker] Bỏ qua EMQX HTTP publish: chưa cấu hình EMQX_API_USERNAME/EMQX_API_PASSWORD.');
+      }
+      return;
+    }
+    // Best-effort HTTP publish to EMQX
     try {
       if (process.env.NODE_ENV !== 'test') {
-        const auth = Buffer.from('admin:public').toString('base64');
+        const auth = Buffer.from(`${emqxUser}:${emqxPass}`).toString('base64');
         await fetch(`${emqxApiUrl}/publish`, {
           method: 'POST',
           headers: {

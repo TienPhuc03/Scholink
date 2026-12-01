@@ -9,7 +9,8 @@ import 'auth_model.dart';
 /// resend cooldown countdown, 15-minute lock after 5 wrong codes, expiry notice
 /// and the dev-only OTP preview echoed by a non-production backend.
 abstract class OtpFlowViewModel extends BaseViewModel {
-  OtpFlowViewModel({DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
+  OtpFlowViewModel({DateTime Function()? clock})
+      : _clock = clock ?? DateTime.now;
 
   final DateTime Function() _clock;
   Timer? _ticker;
@@ -19,6 +20,16 @@ abstract class OtpFlowViewModel extends BaseViewModel {
 
   int _resendSecondsLeft = 0;
   int get resendSecondsLeft => _resendSecondsLeft;
+
+  int _expiresSecondsLeft = 0;
+  int get expiresSecondsLeft => _expiresSecondsLeft;
+
+  String get formattedExpiresLeft {
+    final int safe = _expiresSecondsLeft < 0 ? 0 : _expiresSecondsLeft;
+    final int mins = safe ~/ 60;
+    final int secs = safe % 60;
+    return '${mins.toString().padLeft(2, '0')}:${secs.toString().padLeft(2, '0')}';
+  }
 
   DateTime? _lockedUntil;
   bool get isLocked => _lockedUntil != null && _clock().isBefore(_lockedUntil!);
@@ -38,16 +49,22 @@ abstract class OtpFlowViewModel extends BaseViewModel {
   String? _notice;
   String? get notice => _notice;
 
+  String _deliveryChannel = 'DEV_PREVIEW';
+  String get deliveryChannel => _deliveryChannel;
+  bool get isEmailDelivered => _deliveryChannel.toUpperCase() == 'SMTP';
+
   String? _devOtpPreview;
 
   /// Lets a demo APK show the code while no mail server exists: --dart-define=SHOW_DEV_OTP=true.
   static const bool _showDevOtpInRelease = bool.fromEnvironment('SHOW_DEV_OTP');
 
   /// Only surfaced in debug builds or demo APKs; a production backend never sends a preview.
-  String? get devOtpHint => (kDebugMode || _showDevOtpInRelease) ? _devOtpPreview : null;
+  String? get devOtpHint =>
+      (kDebugMode || _showDevOtpInRelease) ? _devOtpPreview : null;
 
   @protected
-  void startWithTicket(String email, OtpTicket? ticket, {String? initialError}) {
+  void startWithTicket(String email, OtpTicket? ticket,
+      {String? initialError}) {
     _email = email;
     if (ticket != null) {
       _applyTicket(ticket);
@@ -65,19 +82,41 @@ abstract class OtpFlowViewModel extends BaseViewModel {
   void _applyTicket(OtpTicket ticket) {
     _email = ticket.email;
     _devOtpPreview = ticket.devOtpPreview;
+    _deliveryChannel = ticket.deliveryChannel;
     _isExpired = false;
     _codeRejected = false;
-    _notice = 'Mã gồm 6 chữ số, có hiệu lực ${(ticket.expiresInSeconds / 60).round()} phút.';
-    _startCooldown(ticket.cooldownSeconds);
+    _expiresSecondsLeft = ticket.expiresInSeconds;
+    _notice = null;
+    _startTimers(
+      cooldownSeconds: ticket.cooldownSeconds,
+      expiresSeconds: ticket.expiresInSeconds,
+    );
   }
 
   void _startCooldown(int seconds) {
+    _startTimers(
+      cooldownSeconds: seconds,
+      expiresSeconds: _expiresSecondsLeft,
+    );
+  }
+
+  void _startTimers({
+    required int cooldownSeconds,
+    required int expiresSeconds,
+  }) {
     _ticker?.cancel();
-    _resendSecondsLeft = seconds;
-    if (seconds <= 0) return;
+    _resendSecondsLeft = cooldownSeconds;
+    _expiresSecondsLeft = expiresSeconds;
+    if (_resendSecondsLeft <= 0 && _expiresSecondsLeft <= 0) return;
     _ticker = Timer.periodic(const Duration(seconds: 1), (Timer t) {
-      _resendSecondsLeft = _resendSecondsLeft > 0 ? _resendSecondsLeft - 1 : 0;
-      if (_resendSecondsLeft == 0) t.cancel();
+      if (_resendSecondsLeft > 0) _resendSecondsLeft--;
+      if (_expiresSecondsLeft > 0) {
+        _expiresSecondsLeft--;
+        if (_expiresSecondsLeft == 0) _isExpired = true;
+      }
+      if (_resendSecondsLeft <= 0 && _expiresSecondsLeft <= 0) {
+        t.cancel();
+      }
       notifyListeners();
     });
   }
@@ -93,7 +132,11 @@ abstract class OtpFlowViewModel extends BaseViewModel {
     final ({OtpTicket? ticket, Failure? failure}) result = await requestOtp();
     _isResending = false;
     if (result.ticket != null) {
-      _applyTicket(result.ticket!);
+      final OtpTicket ticket = result.ticket!;
+      _applyTicket(ticket);
+      _notice = ticket.isEmailDelivered
+          ? 'Đã gửi lại mã OTP mới qua Email tới ${ticket.email}.'
+          : 'Đã cấp lại mã OTP mới cho ${ticket.email}.';
       setIdle();
     } else if (result.failure != null) {
       handleOtpFailure(result.failure!);
@@ -114,7 +157,8 @@ abstract class OtpFlowViewModel extends BaseViewModel {
         _codeRejected = true;
       case 'RATE_LIMITED':
       case 'OTP_COOLDOWN':
-        final RegExpMatch? m = RegExp(r'(\d+)\s*giây').firstMatch(failure.message);
+        final RegExpMatch? m =
+            RegExp(r'(\d+)\s*giây').firstMatch(failure.message);
         _startCooldown(int.tryParse(m?.group(1) ?? '') ?? 60);
       default:
         break;

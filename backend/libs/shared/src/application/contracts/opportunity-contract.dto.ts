@@ -84,7 +84,7 @@ export const CreateOpportunityDtoSchema = z
     },
   );
 
-export type CreateOpportunityDto = z.infer<typeof CreateOpportunityDtoSchema>;
+export type CreateOpportunityDto = z.input<typeof CreateOpportunityDtoSchema>;
 
 export const CheckReadinessQueryDtoSchema = z.object({
   opportunityId: z.string().trim().min(1, 'opportunityId không được để trống'),

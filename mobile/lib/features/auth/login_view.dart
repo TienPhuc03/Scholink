@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
 import 'login_viewmodel.dart';
+import 'social_sign_in.dart';
 
 /// Flutter Login View faithfully implementing Figma Screen 202:5517 (Chào mừng bạn trở lại!)
 /// following Clean Architecture & MVVM with Defensive Null-Safety.
@@ -9,6 +10,7 @@ class LoginView extends StatefulWidget {
   final VoidCallback onLoginSuccess;
 
   /// Correct credentials on an account whose email is not verified yet (FR-AUTH-02).
+  /// [password] is empty when the account signed in with Google/Facebook.
   final void Function(String email, String password) onEmailNotVerified;
   final VoidCallback? onNavigateToRegister;
   final VoidCallback? onNavigateToGuest;
@@ -75,6 +77,55 @@ class _LoginViewState extends State<LoginView> {
     }
   }
 
+  Future<void> _handleSocialLogin(SocialProvider provider) async {
+    final bool success = await widget.viewModel.loginWithSocial(provider);
+    if (!mounted) return;
+    final AccountLinkRequired? link = widget.viewModel.linkRequired;
+    if (link != null) {
+      if (await _confirmLink(provider, link) && mounted) {
+        await _handleSocialLogin(link.existingProvider);
+      }
+      return;
+    }
+    if (!success) return;
+    final String email = widget.viewModel.currentUser?.email ?? '';
+    if (widget.viewModel.currentUser?.isPendingVerification == true) {
+      widget.onEmailNotVerified(email, '');
+    } else {
+      widget.onLoginSuccess();
+    }
+  }
+
+  /// FR-AUTH-02: one Scholink account per email, whichever provider the user picks.
+  Future<bool> _confirmLink(SocialProvider tried, AccountLinkRequired link) async {
+    final String existing = _providerName(link.existingProvider);
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: const Text('Liên kết tài khoản'),
+        content: Text(
+          '${link.email} đã đăng nhập Scholink bằng $existing. '
+          'Tiếp tục với $existing một lần để liên kết ${_providerName(tried)}; '
+          'lần sau bạn đăng nhập bằng cách nào cũng vào cùng một tài khoản.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Để sau'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text('Tiếp tục với $existing'),
+          ),
+        ],
+      ),
+    );
+    return ok ?? false;
+  }
+
+  static String _providerName(SocialProvider p) =>
+      p == SocialProvider.google ? 'Google' : 'Facebook';
+
   void _fillPersona(String email, String password) {
     setState(() {
       _emailController.text = email;
@@ -96,7 +147,8 @@ class _LoginViewState extends State<LoginView> {
             Expanded(
               child: SingleChildScrollView(
                 physics: const ClampingScrollPhysics(),
-                padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 24.0),
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 16.0, vertical: 24.0),
                 child: ListenableBuilder(
                   listenable: widget.viewModel,
                   builder: (BuildContext context, Widget? child) {
@@ -171,7 +223,8 @@ class _LoginViewState extends State<LoginView> {
                 child: Image.asset(
                   'assets/images/scholink_logo.png',
                   fit: BoxFit.contain,
-                  errorBuilder: (BuildContext context, Object error, StackTrace? stack) {
+                  errorBuilder:
+                      (BuildContext context, Object error, StackTrace? stack) {
                     return Container(
                       color: AppColors.primaryLight,
                       child: const Icon(
@@ -192,7 +245,6 @@ class _LoginViewState extends State<LoginView> {
                   Text(
                     'Scholink',
                     style: TextStyle(
-                      fontFamily: 'Be Vietnam Pro',
                       fontSize: 18,
                       fontWeight: FontWeight.w700,
                       color: AppColors.primary,
@@ -202,7 +254,6 @@ class _LoginViewState extends State<LoginView> {
                   Text(
                     'Cơ hội cho sinh viên',
                     style: TextStyle(
-                      fontFamily: 'Inter',
                       fontSize: 11,
                       fontWeight: FontWeight.w400,
                       color: AppColors.textSecondary,
@@ -237,19 +288,18 @@ class _LoginViewState extends State<LoginView> {
         Text(
           'Chào mừng bạn trở lại!',
           style: TextStyle(
-            fontFamily: 'Be Vietnam Pro',
-            fontSize: 22,
+            fontSize: 18.5,
             fontWeight: FontWeight.w700,
             color: AppColors.textPrimary,
+            letterSpacing: -0.3,
             height: 1.25,
           ),
         ),
-        SizedBox(height: 8),
+        SizedBox(height: 6),
         Text(
           'Tiếp tục hành trình chinh phục học bổng cùng Scholink.',
           style: TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 14,
+            fontSize: 12.5,
             fontWeight: FontWeight.w400,
             color: AppColors.textSecondary,
             height: 1.4,
@@ -262,25 +312,25 @@ class _LoginViewState extends State<LoginView> {
   /// Figma Node 202:5531 - Product Benefit Info Card
   Widget _buildBenefitCard() {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 14.0),
+      padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 11.0),
       decoration: BoxDecoration(
         color: AppColors.cardInfoBackground,
-        borderRadius: BorderRadius.circular(8.0),
+        borderRadius: BorderRadius.circular(10.0),
+        border: Border.all(color: const Color(0xFFE2E8F0), width: 0.6),
       ),
       child: const Row(
         children: <Widget>[
           Icon(
             Icons.school_outlined,
-            size: 26,
+            size: 22,
             color: AppColors.primary,
           ),
-          SizedBox(width: 12),
+          SizedBox(width: 10),
           Expanded(
             child: Text(
               'Một hồ sơ sinh viên. Nhiều cơ hội hơn. Hạn chót luôn trong tầm tay.',
               style: TextStyle(
-                fontFamily: 'Inter',
-                fontSize: 12,
+                fontSize: 11.5,
                 fontWeight: FontWeight.w400,
                 color: AppColors.textSecondary,
                 height: 1.35,
@@ -301,20 +351,18 @@ class _LoginViewState extends State<LoginView> {
         const Text(
           'Email',
           style: TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 13,
+            fontSize: 12,
             fontWeight: FontWeight.w500,
             color: AppColors.textPrimary,
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 5),
         TextField(
           controller: _emailController,
           keyboardType: TextInputType.emailAddress,
           textInputAction: TextInputAction.next,
           style: const TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 14,
+            fontSize: 13,
             color: AppColors.textPrimary,
           ),
           decoration: const InputDecoration(
@@ -322,31 +370,29 @@ class _LoginViewState extends State<LoginView> {
             prefixIcon: Icon(
               Icons.mail_outline_rounded,
               color: AppColors.textMuted,
-              size: 20,
+              size: 18,
             ),
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 14),
 
         // Password Field
         const Text(
           'Mật khẩu',
           style: TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 13,
+            fontSize: 12,
             fontWeight: FontWeight.w500,
             color: AppColors.textPrimary,
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 5),
         TextField(
           controller: _passwordController,
           obscureText: _obscurePassword,
           textInputAction: TextInputAction.done,
           onSubmitted: (_) => _handleLogin(),
           style: const TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 14,
+            fontSize: 13,
             color: AppColors.textPrimary,
           ),
           decoration: InputDecoration(
@@ -354,13 +400,15 @@ class _LoginViewState extends State<LoginView> {
             prefixIcon: const Icon(
               Icons.lock_outline_rounded,
               color: AppColors.textMuted,
-              size: 20,
+              size: 18,
             ),
             suffixIcon: IconButton(
               icon: Icon(
-                _obscurePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                _obscurePassword
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
                 color: AppColors.textMuted,
-                size: 20,
+                size: 18,
               ),
               onPressed: () {
                 setState(() {
@@ -370,56 +418,56 @@ class _LoginViewState extends State<LoginView> {
             ),
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
 
         // Figma Node 202:5547 - Remember me & Forgot Password
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: <Widget>[
-            // Remember me checkbox (Flexible: large system text must not push the row off screen, F37)
+            // Remember me checkbox
             Flexible(
               child: InkWell(
-              borderRadius: BorderRadius.circular(4),
-              onTap: () {
-                setState(() {
-                  _rememberMe = !_rememberMe;
-                });
-              },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4.0),
-                child: Row(
-                  children: <Widget>[
-                    SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: Checkbox(
-                        value: _rememberMe,
-                        activeColor: AppColors.primary,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        side: const BorderSide(color: AppColors.border, width: 1.5),
-                        onChanged: (bool? val) {
-                          setState(() {
-                            _rememberMe = val ?? false;
-                          });
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    const Flexible(
-                      child: Text(
-                        'Ghi nhớ đăng nhập',
-                        style: TextStyle(
-                          fontFamily: 'Inter',
-                          fontSize: 12,
-                          color: AppColors.textSecondary,
+                borderRadius: BorderRadius.circular(4),
+                onTap: () {
+                  setState(() {
+                    _rememberMe = !_rememberMe;
+                  });
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4.0),
+                  child: Row(
+                    children: <Widget>[
+                      SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: Checkbox(
+                          value: _rememberMe,
+                          activeColor: AppColors.primary,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          side: const BorderSide(
+                              color: AppColors.border, width: 1.2),
+                          onChanged: (bool? val) {
+                            setState(() {
+                              _rememberMe = val ?? false;
+                            });
+                          },
                         ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 7),
+                      const Flexible(
+                        child: Text(
+                          'Ghi nhớ đăng nhập',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
               ),
             ),
             const SizedBox(width: 8),
@@ -430,15 +478,15 @@ class _LoginViewState extends State<LoginView> {
                   () {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
-                        content: Text('Tính năng khôi phục mật khẩu qua OTP (FR-AUTH-03)'),
+                        content: Text(
+                            'Tính năng khôi phục mật khẩu qua OTP (FR-AUTH-03)'),
                       ),
                     );
                   },
               child: const Text(
                 'Quên mật khẩu?',
                 style: TextStyle(
-                  fontFamily: 'Inter',
-                  fontSize: 12,
+                  fontSize: 11.5,
                   fontWeight: FontWeight.w500,
                   color: AppColors.primary,
                 ),
@@ -449,25 +497,26 @@ class _LoginViewState extends State<LoginView> {
 
         // Error message banner if any
         if (widget.viewModel.hasError) ...<Widget>[
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           Container(
-            padding: const EdgeInsets.all(10),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             decoration: BoxDecoration(
               color: AppColors.error.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: AppColors.error.withValues(alpha: 0.3)),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: AppColors.error.withValues(alpha: 0.25), width: 0.8),
             ),
             child: Row(
               children: <Widget>[
-                const Icon(Icons.error_outline_rounded, color: AppColors.error, size: 18),
-                const SizedBox(width: 8),
+                const Icon(Icons.error_outline_rounded,
+                    color: AppColors.error, size: 16),
+                const SizedBox(width: 7),
                 Expanded(
                   child: Text(
-                    widget.viewModel.errorMessage ?? 'Đăng nhập không thành công',
+                    widget.viewModel.errorMessage ??
+                        'Đăng nhập không thành công',
                     style: const TextStyle(
-                      fontFamily: 'Inter',
                       color: AppColors.error,
-                      fontSize: 12,
+                      fontSize: 11.5,
                     ),
                   ),
                 ),
@@ -476,7 +525,7 @@ class _LoginViewState extends State<LoginView> {
           ),
         ],
 
-        const SizedBox(height: 20),
+        const SizedBox(height: 18),
 
         // Figma Node 202:5553 - Primary Login Button
         ElevatedButton(
@@ -485,15 +534,15 @@ class _LoginViewState extends State<LoginView> {
             backgroundColor: AppColors.primary,
             foregroundColor: Colors.white,
             elevation: 0,
-            minimumSize: const Size.fromHeight(48),
+            minimumSize: const Size.fromHeight(42),
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(6),
+              borderRadius: BorderRadius.circular(10),
             ),
           ),
           child: isLoading
               ? const SizedBox(
-                  width: 20,
-                  height: 20,
+                  width: 18,
+                  height: 18,
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
                     valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
@@ -502,15 +551,16 @@ class _LoginViewState extends State<LoginView> {
               : const Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: <Widget>[
-                    Icon(Icons.arrow_forward_rounded, size: 18, color: Colors.white),
-                    SizedBox(width: 8),
+                    Icon(Icons.arrow_forward_rounded,
+                        size: 16, color: Colors.white),
+                    SizedBox(width: 6),
                     Text(
                       'Đăng nhập',
                       style: TextStyle(
-                        fontFamily: 'Inter',
-                        fontSize: 14,
+                        fontSize: 13.5,
                         fontWeight: FontWeight.w600,
                         color: Colors.white,
+                        letterSpacing: -0.1,
                       ),
                     ),
                   ],
@@ -520,7 +570,7 @@ class _LoginViewState extends State<LoginView> {
     );
   }
 
-  /// Figma Node 202:5556 - Alternative Sign-in (Google OAuth)
+  /// Figma Node 202:5556 - Alternative Sign-in (Google / Facebook via Firebase, FR-AUTH-02)
   Widget _buildAlternativeSignIn(bool isLoading) {
     return Column(
       children: <Widget>[
@@ -528,56 +578,68 @@ class _LoginViewState extends State<LoginView> {
           'hoặc đăng nhập bằng',
           textAlign: TextAlign.center,
           style: TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 12,
+            fontSize: 11,
             color: AppColors.textMuted,
           ),
         ),
-        const SizedBox(height: 12),
-        InkWell(
-          borderRadius: BorderRadius.circular(6),
-          onTap: isLoading
-              ? null
-              : () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Tính năng đăng nhập với Google (FR-AUTH-02)'),
-                    ),
-                  );
-                },
-          child: Container(
-            height: 48,
-            decoration: BoxDecoration(
-              color: AppColors.googleButtonBackground,
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: const Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: <Widget>[
-                Text(
-                  'G',
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.primary,
-                  ),
-                ),
-                SizedBox(width: 10),
-                Text(
-                  'Tiếp tục với Google',
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-              ],
+        const SizedBox(height: 10),
+        _socialButton(
+          label: 'Tiếp tục với Google',
+          icon: const Text(
+            'G',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: AppColors.primary,
             ),
           ),
+          onTap: isLoading ? null : () => _handleSocialLogin(SocialProvider.google),
+        ),
+        const SizedBox(height: 8),
+        _socialButton(
+          label: 'Tiếp tục với Facebook',
+          icon: const Icon(Icons.facebook, size: 18, color: Color(0xFF1877F2)),
+          onTap:
+              isLoading ? null : () => _handleSocialLogin(SocialProvider.facebook),
         ),
       ],
+    );
+  }
+
+  Widget _socialButton(
+      {required String label, required Widget icon, VoidCallback? onTap}) {
+    return Semantics(
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Container(
+          height: 42,
+          decoration: BoxDecoration(
+            color: AppColors.googleButtonBackground,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: const Color(0xFFE2E8F0), width: 0.6),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: <Widget>[
+              icon,
+              const SizedBox(width: 8),
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textPrimary,
+                  letterSpacing: -0.1,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -590,7 +652,8 @@ class _LoginViewState extends State<LoginView> {
             () {
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(
-                  content: Text('Chuyển hướng đến màn hình Đăng ký tài khoản (Bắt đầu cùng Scholink)'),
+                  content: Text(
+                      'Chuyển hướng đến màn hình Đăng ký tài khoản (Bắt đầu cùng Scholink)'),
                 ),
               );
             },
@@ -599,8 +662,7 @@ class _LoginViewState extends State<LoginView> {
           child: RichText(
             text: const TextSpan(
               style: TextStyle(
-                fontFamily: 'Inter',
-                fontSize: 14,
+                fontSize: 12.5,
                 color: AppColors.textSecondary,
               ),
               children: <InlineSpan>[
@@ -629,17 +691,16 @@ class _LoginViewState extends State<LoginView> {
           },
       style: OutlinedButton.styleFrom(
         foregroundColor: AppColors.primary,
-        side: const BorderSide(color: AppColors.primary, width: 1.2),
-        minimumSize: const Size.fromHeight(44),
+        side: const BorderSide(color: AppColors.primary, width: 1.0),
+        minimumSize: const Size.fromHeight(42),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(10),
         ),
       ),
-      icon: const Icon(Icons.explore_outlined, size: 18),
+      icon: const Icon(Icons.explore_outlined, size: 16),
       label: const Text(
         'Khám phá trước, đăng nhập sau',
         style: TextStyle(
-          fontFamily: 'Inter',
           fontSize: 13,
           fontWeight: FontWeight.w600,
         ),
@@ -665,16 +726,20 @@ class _LoginViewState extends State<LoginView> {
               children: <Widget>[
                 Flexible(
                   child: Text(
-                  _showDemoQuickFill ? 'Ẩn tài khoản Demo' : 'Hiển thị tài khoản Demo (Kiểm thử nhanh)',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: AppColors.textMuted,
-                    decoration: TextDecoration.underline,
-                  ),
+                    _showDemoQuickFill
+                        ? 'Ẩn tài khoản Demo'
+                        : 'Hiển thị tài khoản Demo (Kiểm thử nhanh)',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppColors.textMuted,
+                      decoration: TextDecoration.underline,
+                    ),
                   ),
                 ),
                 Icon(
-                  _showDemoQuickFill ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
+                  _showDemoQuickFill
+                      ? Icons.keyboard_arrow_up
+                      : Icons.keyboard_arrow_down,
                   size: 16,
                   color: AppColors.textMuted,
                 ),
@@ -708,21 +773,24 @@ class _LoginViewState extends State<LoginView> {
                   runSpacing: 4,
                   children: <Widget>[
                     ActionChip(
-                      label: const Text('Student', style: TextStyle(fontSize: 11)),
+                      label:
+                          const Text('Student', style: TextStyle(fontSize: 11)),
                       onPressed: () => _fillPersona(
                         'student@scholink.edu.vn',
                         'Student@2026',
                       ),
                     ),
                     ActionChip(
-                      label: const Text('Applicant 1', style: TextStyle(fontSize: 11)),
+                      label: const Text('Applicant 1',
+                          style: TextStyle(fontSize: 11)),
                       onPressed: () => _fillPersona(
                         'applicant1@scholink.edu.vn',
                         'Student@2026',
                       ),
                     ),
                     ActionChip(
-                      label: const Text('Applicant 2', style: TextStyle(fontSize: 11)),
+                      label: const Text('Applicant 2',
+                          style: TextStyle(fontSize: 11)),
                       onPressed: () => _fillPersona(
                         'applicant2@scholink.edu.vn',
                         'Student@2026',

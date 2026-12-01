@@ -54,7 +54,9 @@ DateTime? parseDeadline(String? raw) {
   final DateTime? parsed = DateTime.tryParse(value);
   if (parsed == null) return null;
   final bool dateOnly = RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value);
-  if (dateOnly) return DateTime(parsed.year, parsed.month, parsed.day, 23, 59, 59);
+  if (dateOnly) {
+    return DateTime(parsed.year, parsed.month, parsed.day, 23, 59, 59);
+  }
   return parsed.toLocal();
 }
 
@@ -75,6 +77,7 @@ class OpportunityModel {
   final String? sourceUrl;
   final String timezone;
   final List<String> eligibilityRules;
+  final String? coverImageUrl;
   final String? updatedAt;
   final String? cachedAt;
 
@@ -82,6 +85,7 @@ class OpportunityModel {
   final int? version;
   final bool isBookmarked;
   final bool isExternalMarked;
+  final bool isPromoted;
 
   const OpportunityModel({
     required this.id,
@@ -98,11 +102,13 @@ class OpportunityModel {
     this.sourceUrl,
     this.timezone = 'Asia/Ho_Chi_Minh',
     this.eligibilityRules = const <String>[],
+    this.coverImageUrl,
     this.updatedAt,
     this.cachedAt,
     this.version,
     this.isBookmarked = false,
     this.isExternalMarked = false,
+    this.isPromoted = false,
   });
 
   bool get isCompetition => type == OpportunityType.competition;
@@ -112,7 +118,160 @@ class OpportunityModel {
   bool get isTeamCompetition => (competitionMode ?? '').toUpperCase() == 'TEAM';
 
   String get typeDisplay => isScholarship ? 'HỌC BỔNG' : 'CUỘC THI';
-  String get applyModeDisplay => isExternal ? 'ĐĂNG KÝ TẠI NGUỒN' : 'NỘP TRỰC TUYẾN';
+  String get applyModeDisplay =>
+      isExternal ? 'ĐĂNG KÝ TẠI NGUỒN' : 'NỘP TRỰC TUYẾN';
+
+  /// Reward or award amount display for card badges (Figma Node 202:5568)
+  String get reward {
+    for (final String t in tags) {
+      if (t.contains('triệu') ||
+          t.contains('tỷ') ||
+          t.contains('đ') ||
+          t.contains('VNĐ') ||
+          t.contains('USD') ||
+          t.contains(r'$')) {
+        return t;
+      }
+    }
+    if (fundingLevel != null && fundingLevel!.isNotEmpty) {
+      switch (fundingLevel!.toUpperCase()) {
+        case 'FULL':
+          return 'Toàn phần 100%';
+        case 'PARTIAL':
+          return 'Bán phần 50%';
+        default:
+          return fundingLevel!;
+      }
+    }
+    return isScholarship ? '30.000.000 đ / suất' : 'Giải thưởng hấp dẫn';
+  }
+
+  static const List<String> _aiPool = <String>[
+    'https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=800&q=80',
+    'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=800&q=80',
+    'https://images.unsplash.com/photo-1531482615713-2afd69097998?auto=format&fit=crop&w=800&q=80',
+  ];
+
+  static const List<String> _cyberPool = <String>[
+    'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?auto=format&fit=crop&w=800&q=80',
+    'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=800&q=80',
+  ];
+
+  static const List<String> _hackathonPool = <String>[
+    'https://images.unsplash.com/photo-1504384308090-c894fdcc538d?auto=format&fit=crop&w=800&q=80',
+    'https://images.unsplash.com/photo-1519389950473-47ba0277781c?auto=format&fit=crop&w=800&q=80',
+    'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?auto=format&fit=crop&w=800&q=80',
+  ];
+
+  static const List<String> _startupPool = <String>[
+    'https://images.unsplash.com/photo-1517245386807-bb43f82c33c4?auto=format&fit=crop&w=800&q=80',
+    'https://images.unsplash.com/photo-1552664730-d307ca884978?auto=format&fit=crop&w=800&q=80',
+    'https://images.unsplash.com/photo-1515187029135-18ee286d815b?auto=format&fit=crop&w=800&q=80',
+  ];
+
+  static const List<String> _creativePool = <String>[
+    'https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?auto=format&fit=crop&w=800&q=80',
+    'https://images.unsplash.com/photo-1531403009284-440f080d1e12?auto=format&fit=crop&w=800&q=80',
+  ];
+
+  static const List<String> _studyAbroadPool = <String>[
+    'https://images.unsplash.com/photo-1541339907198-e08756dedf3f?auto=format&fit=crop&w=800&q=80',
+    'https://images.unsplash.com/photo-1524178232363-1fb2b075b655?auto=format&fit=crop&w=800&q=80',
+    'https://images.unsplash.com/photo-1562774053-701939374585?auto=format&fit=crop&w=800&q=80',
+  ];
+
+  static const List<String> _researchPool = <String>[
+    'https://images.unsplash.com/photo-1509062522246-3755977927d7?auto=format&fit=crop&w=800&q=80',
+    'https://images.unsplash.com/photo-1497633762265-9d179a990aa6?auto=format&fit=crop&w=800&q=80',
+    'https://images.unsplash.com/photo-1434030216411-0b793f4b4173?auto=format&fit=crop&w=800&q=80',
+  ];
+
+  static const List<String> _generalScholarshipPool = <String>[
+    'https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=800&q=80',
+    'https://images.unsplash.com/photo-1517486808906-6ca8b3f04846?auto=format&fit=crop&w=800&q=80',
+  ];
+
+  /// Resolves an authentic, diverse, and verified working banner image.
+  String get bannerImageUrl {
+    if (coverImageUrl != null && coverImageUrl!.trim().isNotEmpty) {
+      return coverImageUrl!.trim();
+    }
+    final int hash = id.hashCode.abs();
+    final String titleLower = title.toLowerCase();
+    final String tagString = tags.join(' ').toLowerCase();
+    final String content = '$titleLower $tagString';
+
+    if (isCompetition) {
+      if (content.contains('ai') ||
+          content.contains('trí tuệ') ||
+          content.contains('machine learning') ||
+          content.contains('dữ liệu') ||
+          content.contains('vision')) {
+        return _aiPool[hash % _aiPool.length];
+      }
+      if (content.contains('ctf') ||
+          content.contains('an ninh') ||
+          content.contains('bảo mật') ||
+          content.contains('security') ||
+          content.contains('cyber')) {
+        return _cyberPool[hash % _cyberPool.length];
+      }
+      if (content.contains('hackathon') ||
+          content.contains('lập trình') ||
+          content.contains('icpc') ||
+          content.contains('code') ||
+          content.contains('thuật toán') ||
+          content.contains('software')) {
+        return _hackathonPool[hash % _hackathonPool.length];
+      }
+      if (content.contains('startup') ||
+          content.contains('khởi nghiệp') ||
+          content.contains('kinh doanh') ||
+          content.contains('hult') ||
+          content.contains('doanh nhân') ||
+          content.contains('pitch')) {
+        return _startupPool[hash % _startupPool.length];
+      }
+      if (content.contains('stem') ||
+          content.contains('nữ sinh') ||
+          content.contains('robot') ||
+          content.contains('thiết kế') ||
+          content.contains('design') ||
+          content.contains('sáng tạo')) {
+        return _creativePool[hash % _creativePool.length];
+      }
+      const List<String> allComp = <String>[
+        'https://images.unsplash.com/photo-1504384308090-c894fdcc538d?auto=format&fit=crop&w=800&q=80',
+        'https://images.unsplash.com/photo-1517245386807-bb43f82c33c4?auto=format&fit=crop&w=800&q=80',
+        'https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=800&q=80',
+        'https://images.unsplash.com/photo-1519389950473-47ba0277781c?auto=format&fit=crop&w=800&q=80',
+        'https://images.unsplash.com/photo-1552664730-d307ca884978?auto=format&fit=crop&w=800&q=80',
+      ];
+      return allComp[hash % allComp.length];
+    }
+
+    // Scholarship paths
+    if (content.contains('du học') ||
+        content.contains('chính phủ') ||
+        content.contains('quốc tế') ||
+        content.contains('úc') ||
+        content.contains('thụy sĩ') ||
+        content.contains('fulbright') ||
+        content.contains('chevening') ||
+        content.contains('honda') ||
+        content.contains('toàn phần')) {
+      return _studyAbroadPool[hash % _studyAbroadPool.length];
+    }
+    if (content.contains('thạc sĩ') ||
+        content.contains('tiến sĩ') ||
+        content.contains('nghiên cứu') ||
+        content.contains('vinif') ||
+        content.contains('viện') ||
+        content.contains('khoa học')) {
+      return _researchPool[hash % _researchPool.length];
+    }
+    return _generalScholarshipPool[hash % _generalScholarshipPool.length];
+  }
 
   /// Register deadline in device time (BR10 applied), or null when the value cannot be read.
   DateTime? get registerDeadlineAt => parseDeadline(registerDeadline);
@@ -121,7 +280,8 @@ class OpportunityModel {
   bool get deadlineZoneDiffersFromDevice {
     final DateTime? d = registerDeadlineAt;
     if (d == null) return false;
-    return _zoneOffsets[timezone] != null && _zoneOffsets[timezone] != d.timeZoneOffset.inMinutes;
+    return _zoneOffsets[timezone] != null &&
+        _zoneOffsets[timezone] != d.timeZoneOffset.inMinutes;
   }
 
   /// Fixed offsets of the timezones the catalog uses (no DST in Asia); unknown zones are not
@@ -153,11 +313,13 @@ class OpportunityModel {
         remainingDays: 0,
         remainingHours: 0,
         statusText: '[CHƯA RÕ HẠN]',
-        formattedDate: registerDeadline.isEmpty ? 'Chưa công bố' : registerDeadline,
+        formattedDate:
+            registerDeadline.isEmpty ? 'Chưa công bố' : registerDeadline,
       );
     }
 
-    final String formattedDate = DateFormat('dd/MM/yyyy HH:mm').format(deadlineDate);
+    final String formattedDate =
+        DateFormat('dd/MM/yyyy HH:mm').format(deadlineDate);
     final String zone = deviceZoneLabel(deadlineDate);
 
     // BR11: Closed when now >= registerDeadline (đúng thời điểm hạn cũng là đã đóng)
@@ -184,15 +346,18 @@ class OpportunityModel {
         isDueToday: true,
         remainingDays: 0,
         remainingHours: diff.inHours,
-        statusText: '[HẾT HẠN HÔM NAY - ${DateFormat('HH:mm').format(deadlineDate)}]',
+        statusText:
+            '[HẾT HẠN HÔM NAY - ${DateFormat('HH:mm').format(deadlineDate)}]',
         formattedDate: formattedDate,
         deviceZoneLabel: zone,
       );
     }
 
     // Count calendar days, so "tomorrow 08:00" reads 1 day even when it is 20 hours away.
-    final DateTime today = DateTime(localNow.year, localNow.month, localNow.day);
-    final DateTime deadlineDay = DateTime(deadlineDate.year, deadlineDate.month, deadlineDate.day);
+    final DateTime today =
+        DateTime(localNow.year, localNow.month, localNow.day);
+    final DateTime deadlineDay =
+        DateTime(deadlineDate.year, deadlineDate.month, deadlineDate.day);
     final int days = deadlineDay.difference(today).inDays;
     return DeadlineInfo(
       isExpired: false,
@@ -218,7 +383,9 @@ class OpportunityModel {
   /// `updatedAt` of the server record in device time, for the "dữ liệu cập nhật lúc" notice.
   String? get formattedUpdatedAt {
     final DateTime? d = DateTime.tryParse(updatedAt ?? '');
-    return d == null ? null : DateFormat('dd/MM/yyyy HH:mm').format(d.toLocal());
+    return d == null
+        ? null
+        : DateFormat('dd/MM/yyyy HH:mm').format(d.toLocal());
   }
 
   OpportunityModel copyWith({
@@ -236,11 +403,13 @@ class OpportunityModel {
     String? sourceUrl,
     String? timezone,
     List<String>? eligibilityRules,
+    String? coverImageUrl,
     String? updatedAt,
     String? cachedAt,
     int? version,
     bool? isBookmarked,
     bool? isExternalMarked,
+    bool? isPromoted,
   }) {
     return OpportunityModel(
       id: id ?? this.id,
@@ -257,11 +426,13 @@ class OpportunityModel {
       sourceUrl: sourceUrl ?? this.sourceUrl,
       timezone: timezone ?? this.timezone,
       eligibilityRules: eligibilityRules ?? this.eligibilityRules,
+      coverImageUrl: coverImageUrl ?? this.coverImageUrl,
       updatedAt: updatedAt ?? this.updatedAt,
       cachedAt: cachedAt ?? this.cachedAt,
       version: version ?? this.version,
       isBookmarked: isBookmarked ?? this.isBookmarked,
       isExternalMarked: isExternalMarked ?? this.isExternalMarked,
+      isPromoted: isPromoted ?? this.isPromoted,
     );
   }
 
@@ -288,7 +459,8 @@ class OpportunityModel {
     final String key = rule['fieldKey']?.toString() ?? '';
     final String field = _ruleFieldNames[key] ?? key;
     final dynamic value = rule['value'];
-    final String shown = value is List ? value.join(', ') : (value?.toString() ?? '');
+    final String shown =
+        value is List ? value.join(', ') : (value?.toString() ?? '');
     final String sentence = switch (rule['operator']?.toString()) {
       'GTE' => '$field từ $shown trở lên',
       'LTE' => '$field không quá $shown',
@@ -297,17 +469,22 @@ class OpportunityModel {
       'EXISTS' => 'Có $field',
       _ => '$field $shown'.trim(),
     };
-    return rule['type']?.toString() == 'SOFT' ? '$sentence (ưu tiên)' : sentence;
+    return rule['type']?.toString() == 'SOFT'
+        ? '$sentence (ưu tiên)'
+        : sentence;
   }
 
   factory OpportunityModel.fromJson(Map<String, dynamic> json) {
-    final String typeStr = (json['type'] ?? 'SCHOLARSHIP').toString().toUpperCase();
-    final OpportunityType type =
-        typeStr.contains('COMPETITION') ? OpportunityType.competition : OpportunityType.scholarship;
+    final String typeStr =
+        (json['type'] ?? 'SCHOLARSHIP').toString().toUpperCase();
+    final OpportunityType type = typeStr.contains('COMPETITION')
+        ? OpportunityType.competition
+        : OpportunityType.scholarship;
 
     final dynamic tagsRaw = json['tags'];
-    final List<String> tags =
-        (tagsRaw is List) ? tagsRaw.map((dynamic e) => e.toString()).toList() : <String>[];
+    final List<String> tags = (tagsRaw is List)
+        ? tagsRaw.map((dynamic e) => e.toString()).toList()
+        : <String>[];
 
     final List<String> eligibilityRules = <String>[];
     final dynamic rulesRaw = json['eligibilityRules'];
@@ -317,14 +494,21 @@ class OpportunityModel {
       eligibilityRules.addAll(requirements.map((dynamic e) => e.toString()));
     } else if (requirements is String && requirements.trim().isNotEmpty) {
       eligibilityRules.addAll(
-        requirements.split('\n').map((String l) => l.trim()).where((String l) => l.isNotEmpty),
+        requirements
+            .split('\n')
+            .map((String l) => l.trim())
+            .where((String l) => l.isNotEmpty),
       );
     }
     if (eligibilityRules.isEmpty) {
       final num? minGpa = num.tryParse('${json['minGpa'] ?? ''}');
       final num? ielts = num.tryParse('${json['requiredIelts'] ?? ''}');
-      if (minGpa != null && minGpa > 0) eligibilityRules.add('GPA từ $minGpa trở lên');
-      if (ielts != null && ielts > 0) eligibilityRules.add('IELTS từ $ielts trở lên');
+      if (minGpa != null && minGpa > 0) {
+        eligibilityRules.add('GPA từ $minGpa trở lên');
+      }
+      if (ielts != null && ielts > 0) {
+        eligibilityRules.add('IELTS từ $ielts trở lên');
+      }
     }
 
     return OpportunityModel(
@@ -332,7 +516,9 @@ class OpportunityModel {
       type: type,
       title: _str(json['title']) ?? 'Cơ hội chưa đặt tên',
       description: _str(json['description']) ?? '',
-      organizerName: _str(json['organizerName']) ?? _str(json['organization']) ?? 'Ban tổ chức',
+      organizerName: _str(json['organizerName']) ??
+          _str(json['organization']) ??
+          'Ban tổ chức',
       applyMode: (_str(json['applyMode']) ?? 'IN_APP').toUpperCase(),
       registerDeadline: _str(json['registerDeadline']) ?? '',
       submitDeadline: _str(json['submitDeadline']),
@@ -342,11 +528,13 @@ class OpportunityModel {
       sourceUrl: _str(json['sourceUrl']),
       timezone: _str(json['timezone']) ?? 'Asia/Ho_Chi_Minh',
       eligibilityRules: eligibilityRules,
+      coverImageUrl: _str(json['coverImageUrl'] ?? json['imageUrl'] ?? json['bannerUrl']),
       updatedAt: _str(json['updatedAt']),
       cachedAt: _str(json['cachedAt']),
       version: int.tryParse('${json['version'] ?? ''}'),
       isBookmarked: json['isBookmarked'] == true,
       isExternalMarked: json['isExternalMarked'] == true,
+      isPromoted: json['isPromoted'] == true,
     );
   }
 
@@ -365,11 +553,13 @@ class OpportunityModel {
         'sourceUrl': sourceUrl,
         'timezone': timezone,
         'eligibilityRules': eligibilityRules,
+        'coverImageUrl': coverImageUrl,
         'updatedAt': updatedAt,
         'cachedAt': cachedAt,
         'version': version,
         'isBookmarked': isBookmarked,
         'isExternalMarked': isExternalMarked,
+        'isPromoted': isPromoted,
       };
 }
 

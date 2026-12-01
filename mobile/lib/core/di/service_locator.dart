@@ -1,6 +1,13 @@
+import 'package:dio/dio.dart';
+import 'package:firebase_analytics/firebase_analytics.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:firebase_performance/firebase_performance.dart';
+import 'package:flutter/foundation.dart';
 import 'package:get_it/get_it.dart';
 
 // Core Infrastructure
+import '../firebase/fcm_service.dart';
+import '../network/performance_interceptor.dart';
 import '../database/local_cache_manager.dart';
 import '../database/room_database.dart';
 import '../device/device_services.dart';
@@ -43,22 +50,40 @@ import '../../features/passport/passport_viewmodel.dart';
 // Feature 6: Notification & Calendar Sync (Tuần 3 - F20)
 import '../../features/notification/notification_repository.dart';
 import '../../features/notification/notification_viewmodel.dart';
+import '../../features/auth/social_sign_in.dart';
 import '../../features/notification/push_listener.dart';
+import '../../features/wallet/wallet_repository.dart';
+import '../../features/wallet/wallet_viewmodel.dart';
 
 final GetIt sl = GetIt.instance;
 
 /// Centralized Dependency Injection setup for MVVM + Repository pattern.
-Future<void> setupServiceLocator() async {
+/// [firebase]: Firebase initialized, so Analytics, Performance and FCM are wired in.
+Future<void> setupServiceLocator({bool firebase = false}) async {
   final SecureStorageHelper secureStorage = SecureStorageHelperImpl();
   final SessionEvents sessionEvents = SessionEvents();
   registerDependencies(
     secureStorage: secureStorage,
     localCache: await SharedPreferencesCacheManager.create(),
     sessionEvents: sessionEvents,
-    apiClient: DioApiClient(secureStorage: secureStorage, sessionEvents: sessionEvents),
+    apiClient: DioApiClient(
+      secureStorage: secureStorage,
+      sessionEvents: sessionEvents,
+      extraInterceptors: firebase
+          ? <Interceptor>[PerformanceInterceptor(FirebasePerformance.instance)]
+          : const <Interceptor>[],
+    ),
     mqttManager: MqttManagerImpl(),
     attachmentPicker: FileAttachmentPicker(),
+    socialSignIn: FirebaseSocialSignIn(),
   );
+  if (!firebase) return;
+  sl.registerSingleton<FirebaseAnalytics>(FirebaseAnalytics.instance);
+  // iOS push needs APNs, i.e. an Apple Developer account: not set up yet.
+  if (defaultTargetPlatform == TargetPlatform.android) {
+    sl.registerSingleton<FcmService>(FcmService(
+        messaging: FirebaseMessaging.instance, apiClient: sl<ApiClient>()));
+  }
 }
 
 /// Registers every dependency from the given infrastructure. Widget tests of the whole app
@@ -70,9 +95,11 @@ void registerDependencies({
   required ApiClient apiClient,
   required MqttManager mqttManager,
   required AttachmentPicker attachmentPicker,
+  SocialSignIn? socialSignIn,
   // F29: device calendar + Android notification permission (fakes in tests).
   DeviceCalendar deviceCalendar = const MethodChannelDeviceServices(),
-  NotificationPermission notificationPermission = const MethodChannelDeviceServices(),
+  NotificationPermission notificationPermission =
+      const MethodChannelDeviceServices(),
   LocalNotifier localNotifier = const MethodChannelDeviceServices(),
 }) {
   sl.registerSingleton<DeviceCalendar>(deviceCalendar);
@@ -96,6 +123,7 @@ void registerDependencies({
     () => AuthRepository(
       apiClient: sl<ApiClient>(),
       secureStorage: sl<SecureStorageHelper>(),
+      socialSignIn: socialSignIn,
     ),
   );
 
@@ -105,7 +133,9 @@ void registerDependencies({
       roomDb: sl<RoomDatabase>(),
       localCache: sl<LocalCacheManager>(),
       // Guests browse without calling account APIs (bookmark sync, external marks).
-      isSignedIn: () async => (await sl<SecureStorageHelper>().getAccessToken())?.isNotEmpty ?? false,
+      isSignedIn: () async =>
+          (await sl<SecureStorageHelper>().getAccessToken())?.isNotEmpty ??
+          false,
     ),
   );
 
@@ -142,7 +172,8 @@ void registerDependencies({
 
   // F37: team submission (APP-05)
   sl.registerLazySingleton<TeamSubmissionRepository>(
-    () => TeamSubmissionRepository(sl<ApiClient>(), sl<ApplicationRepository>()),
+    () =>
+        TeamSubmissionRepository(sl<ApiClient>(), sl<ApplicationRepository>()),
   );
 
   sl.registerLazySingleton<MediaRepository>(
@@ -150,7 +181,8 @@ void registerDependencies({
   );
 
   sl.registerLazySingleton<SubmissionStore>(
-    () => SubmissionStore(sl<LocalCacheManager>(), currentUserId: sl<SecureStorageHelper>().getUserId),
+    () => SubmissionStore(sl<LocalCacheManager>(),
+        currentUserId: sl<SecureStorageHelper>().getUserId),
   );
 
   sl.registerSingleton<AttachmentPicker>(attachmentPicker);
@@ -193,10 +225,20 @@ void registerDependencies({
   );
 
   sl.registerFactory<PassportViewModel>(
-    () => PassportViewModel(sl<PassportRepository>()),
+    () => PassportViewModel(sl<PassportRepository>(),
+        media: sl<MediaRepository>()),
   );
 
   sl.registerFactory<NotificationViewModel>(
     () => NotificationViewModel(sl<NotificationRepository>()),
+  );
+
+  // Feature 7: Wallet & Billing (PayOS VietQR)
+  sl.registerLazySingleton<WalletRepository>(
+    () => WalletRepository(apiClient: sl<ApiClient>()),
+  );
+
+  sl.registerFactory<WalletViewModel>(
+    () => WalletViewModel(repository: sl<WalletRepository>()),
   );
 }

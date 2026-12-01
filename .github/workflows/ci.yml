@@ -2,9 +2,9 @@ name: Scholink CI / CD Quality Gate
 
 on:
   push:
-    branches: [ main, master, develop ]
+    branches: [ main, master, develop, dev ]
   pull_request:
-    branches: [ main, master, develop ]
+    branches: [ main, master, develop, dev ]
 
 jobs:
   backend-lint-and-test:
@@ -19,15 +19,15 @@ jobs:
       - name: Checkout Source Code
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 22
+      - name: Setup Node.js 24
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v3
+        uses: pnpm/action-setup@v4
         with:
-          version: 9
+          version: 11.5.1
 
       - name: Get pnpm store directory
         shell: bash
@@ -45,11 +45,54 @@ jobs:
       - name: Install Dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Typecheck & Build Microservices
-        run: pnpm run build
+      - name: Typecheck & Build All Microservices
+        run: pnpm run lint && pnpm run build:all
 
       - name: Run Unit & Integration Tests
-        run: pnpm test
+        run: pnpm test --runInBand
+
+      - name: Audit Production Dependencies
+        run: pnpm audit --prod --audit-level high
+
+  admin-build:
+    name: Admin Web (Vite)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: admin-web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: admin-web/package-lock.json
+      - run: npm ci
+      - run: npm run build
+
+  mobile-analyze-and-test:
+    name: Mobile App (Flutter)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Install Packages
+        run: flutter pub get
+
+      - name: Analyze Dart Code
+        run: flutter analyze --no-fatal-infos
+
+      - name: Run Flutter Tests
+        run: flutter test
 
   security-and-secrets:
     name: Secrets & Environment Leak Check
@@ -61,7 +104,7 @@ jobs:
       - name: Verify No Secrets in Commits
         run: |
           echo "Checking for sensitive tokens and plain-text secrets..."
-          if grep -rn "JWT_SECRET=.*[a-zA-Z0-9]" --exclude=".env.example" --exclude="*.md" .; then
+          if git grep -q -E '^([[:space:]]*export[[:space:]]+)?[[:space:]]*JWT_SECRET=[^[:space:]<]+' -- . ':!*.md' ':!**/.env.example' ':!.env.example'; then
             echo "::error::Found hardcoded JWT_SECRET in codebase!"
             exit 1
           fi

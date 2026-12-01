@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
+import '../../core/widgets/app_widgets.dart';
 import '../../core/widgets/refresh_error_banner.dart';
+import '../../core/widgets/skeleton_loader.dart';
 import 'notification_model.dart';
 import 'notification_viewmodel.dart';
 
@@ -19,11 +21,15 @@ class NotificationInboxView extends StatefulWidget {
   /// Opens the channel & timezone settings (F29).
   final VoidCallback? onOpenSettings;
 
+  /// Navigates to opportunity explorer when inbox is empty (AC-04).
+  final VoidCallback? onExploreOpportunities;
+
   const NotificationInboxView({
     super.key,
     required this.viewModel,
     this.onOpenTarget,
     this.onOpenSettings,
+    this.onExploreOpportunities,
   });
 
   @override
@@ -36,19 +42,30 @@ class _NotificationInboxViewState extends State<NotificationInboxView> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _vm.loadNotifications());
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => _vm.loadNotifications());
   }
 
   void _open(NotificationModel noti) {
     if (!noti.isRead) _vm.markAsRead(noti.notificationId);
-    if (noti.hasTarget && widget.onOpenTarget != null) widget.onOpenTarget!(noti);
+    if (noti.hasTarget && widget.onOpenTarget != null) {
+      widget.onOpenTarget!(noti);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Hộp thư thông báo'),
+        title: const Text(
+          'Hộp thư thông báo',
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.4,
+            color: Color(0xFF0F172A),
+          ),
+        ),
         actions: <Widget>[
           ListenableBuilder(
             listenable: _vm,
@@ -81,24 +98,30 @@ class _NotificationInboxViewState extends State<NotificationInboxView> {
         builder: (BuildContext context, Widget? _) {
           return Column(
             children: <Widget>[
-              // Filter Tabs: Tất cả vs Chưa đọc
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
-                  children: <Widget>[
-                    ChoiceChip(
-                      selected: _vm.selectedFilter == 'ALL',
-                      label: const Text('Tất cả'),
-                      onSelected: (_) => _vm.setFilter('ALL'),
-                    ),
-                    ChoiceChip(
-                      selected: _vm.selectedFilter == 'UNREAD',
-                      label: Text(_vm.unreadCount > 0 ? 'Chưa đọc (${_vm.unreadCount})' : 'Chưa đọc'),
-                      onSelected: (_) => _vm.setFilter('UNREAD'),
-                    ),
-                  ],
+              // LinkedIn-style Filter Chips Row (Horizontally scrollable)
+              Container(
+                color: Colors.white,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: <Widget>[
+                      _buildPillChip(
+                        label: 'Tất cả',
+                        selected: _vm.selectedFilter == 'ALL',
+                        onTap: () => _vm.setFilter('ALL'),
+                      ),
+                      const SizedBox(width: 8),
+                      _buildPillChip(
+                        label: _vm.unreadCount > 0
+                            ? 'Chưa đọc (${_vm.unreadCount})'
+                            : 'Chưa đọc',
+                        selected: _vm.selectedFilter == 'UNREAD',
+                        onTap: () => _vm.setFilter('UNREAD'),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               if (_vm.isRefreshing) const LinearProgressIndicator(minHeight: 2),
@@ -107,18 +130,24 @@ class _NotificationInboxViewState extends State<NotificationInboxView> {
                   key: const Key('inbox_cache_banner'),
                   width: double.infinity,
                   color: Colors.amber.shade100,
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                   child: Text(
                     _vm.syncedAtText != null
                         ? 'Đang xem hộp thư lưu trên máy (cập nhật lúc ${_vm.syncedAtText}).'
                         : 'Đang xem hộp thư lưu trên máy.',
-                    style: const TextStyle(fontSize: 12, color: Colors.brown, fontWeight: FontWeight.w500),
+                    style: const TextStyle(
+                        fontSize: 12,
+                        color: Colors.brown,
+                        fontWeight: FontWeight.w500),
                   ),
                 ),
               if (_vm.refreshError != null && _vm.items.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
-                  child: RefreshErrorBanner(message: _vm.refreshError, onRetry: _vm.loadNotifications),
+                  child: RefreshErrorBanner(
+                      message: _vm.refreshError,
+                      onRetry: _vm.loadNotifications),
                 ),
               if (_vm.pendingReads > 0)
                 const Padding(
@@ -128,7 +157,7 @@ class _NotificationInboxViewState extends State<NotificationInboxView> {
                     style: TextStyle(fontSize: 12, color: AppColors.textMuted),
                   ),
                 ),
-              const Divider(height: 1),
+              const Divider(height: 1, thickness: 0.6, color: Color(0xFFE2E8F0)),
               Expanded(child: _buildBody()),
             ],
           );
@@ -137,9 +166,39 @@ class _NotificationInboxViewState extends State<NotificationInboxView> {
     );
   }
 
+  Widget _buildPillChip({
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: selected ? const Color(0xFF4F46E5) : Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: selected ? const Color(0xFF4F46E5) : const Color(0xFFE2E8F0),
+            width: 0.8,
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+            color: selected ? Colors.white : const Color(0xFF1F2937),
+            letterSpacing: -0.1,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildBody() {
     if (_vm.isLoading && _vm.items.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return const NotificationListSkeleton(count: 6);
     }
 
     if (_vm.hasError && _vm.items.isEmpty) {
@@ -152,9 +211,12 @@ class _NotificationInboxViewState extends State<NotificationInboxView> {
             children: <Widget>[
               const Icon(Icons.error_outline, size: 48, color: AppColors.error),
               const SizedBox(height: 12),
-              Text(_vm.errorMessage ?? 'Không thể tải thông báo', textAlign: TextAlign.center),
+              Text(_vm.errorMessage ?? 'Không thể tải thông báo',
+                  textAlign: TextAlign.center),
               const SizedBox(height: 16),
-              ElevatedButton(onPressed: _vm.loadNotifications, child: const Text('Thử lại')),
+              ElevatedButton(
+                  onPressed: _vm.loadNotifications,
+                  child: const Text('Thử lại')),
             ],
           ),
         ),
@@ -167,23 +229,33 @@ class _NotificationInboxViewState extends State<NotificationInboxView> {
         onRefresh: _vm.loadNotifications,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(24.0),
+          padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 32.0),
           children: <Widget>[
-            const SizedBox(height: 40),
-            const Icon(Icons.notifications_off_outlined, size: 54, color: AppColors.textMuted),
-            const SizedBox(height: 12),
-            const Text(
-              'Hộp thư rỗng',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              _vm.selectedFilter == 'UNREAD'
+            const SizedBox(height: 32),
+            AppEmptyState(
+              icon: Icons.notifications_none_rounded,
+              title: _vm.selectedFilter == 'UNREAD'
+                  ? 'Không có thông báo chưa đọc'
+                  : 'Hộp thư rỗng',
+              message: _vm.selectedFilter == 'UNREAD'
                   ? 'Bạn đã đọc toàn bộ thông báo!'
-                  : 'Chưa có thông báo. Lưu một cơ hội để nhận nhắc hạn tại đây.',
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: AppColors.textSecondary),
+                  : 'Chưa có thông báo nào. Cập nhật về cơ hội, đội thi và tin nhắn sẽ xuất hiện tại đây.',
+              action: widget.onExploreOpportunities != null
+                  ? ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 18, vertical: 11),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12)),
+                      ),
+                      onPressed: widget.onExploreOpportunities,
+                      icon: const Icon(Icons.explore_outlined, size: 18),
+                      label: const Text('Khám phá cơ hội',
+                          style: TextStyle(fontWeight: FontWeight.w600)),
+                    )
+                  : null,
             ),
           ],
         ),
@@ -195,7 +267,8 @@ class _NotificationInboxViewState extends State<NotificationInboxView> {
       child: ListView.separated(
         physics: const AlwaysScrollableScrollPhysics(),
         itemCount: items.length,
-        separatorBuilder: (_, __) => const Divider(height: 1),
+        separatorBuilder: (_, __) =>
+            const Divider(height: 1, thickness: 0.6, color: Color(0xFFF1F5F9)),
         itemBuilder: (BuildContext context, int index) {
           final NotificationModel noti = items[index];
           return _NotificationTile(
@@ -219,94 +292,152 @@ class _NotificationTile extends StatelessWidget {
     required this.onTap,
   });
 
+  String _cleanNotificationBody(String raw) {
+    if (raw.startsWith('[image]') || raw.startsWith('data:image')) {
+      return '📷 [Hình ảnh]';
+    }
+    return raw;
+  }
+
   @override
   Widget build(BuildContext context) {
     final Color color = _getIconColor(notification.type);
+    final String cleanBody = _cleanNotificationBody(notification.body);
     return Semantics(
       button: true,
-      label: '${notification.isRead ? '' : 'Chưa đọc. '}${notification.typeDisplay}. '
-          '${notification.title}. ${notification.body}. ${notification.formattedCreatedAt}',
+      label:
+          '${notification.isRead ? '' : 'Chưa đọc. '}${notification.typeDisplay}. '
+          '${notification.title}. $cleanBody. ${notification.formattedCreatedAt}',
       excludeSemantics: true,
       onTap: onTap,
       child: InkWell(
         onTap: onTap,
         child: Container(
-          color: notification.isRead ? Colors.transparent : AppColors.primary.withValues(alpha: 0.04),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          color: notification.isRead
+              ? Colors.transparent
+              : AppColors.primary.withValues(alpha: 0.035),
+          padding: const EdgeInsets.fromLTRB(10, 12, 14, 12),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              // Icon according to type
+              // Unread blue indicator dot (LinkedIn pattern: far left)
               Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(color: color.withValues(alpha: 0.12), shape: BoxShape.circle),
-                child: Icon(_getIconData(notification.type), size: 20, color: color),
+                margin: const EdgeInsets.only(top: 14, right: 6),
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(
+                  color: notification.isRead
+                      ? Colors.transparent
+                      : const Color(0xFF0A66C2),
+                  shape: BoxShape.circle,
+                ),
               ),
-              const SizedBox(width: 12),
 
-              // Content
+              // Organization / Category Icon
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
+                child: Icon(_getIconData(notification.type),
+                    size: 19, color: color),
+              ),
+              const SizedBox(width: 10),
+
+              // Content & Typography
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
                     Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
+                      spacing: 6,
+                      runSpacing: 3,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: <Widget>[
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
-                            color: color.withValues(alpha: 0.12),
+                            color: color.withValues(alpha: 0.1),
                             borderRadius: BorderRadius.circular(4),
                           ),
                           child: Text(
                             notification.typeDisplay,
-                            style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: color),
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w700,
+                              color: color,
+                            ),
                           ),
                         ),
                         Text(
                           notification.formattedCreatedAt,
-                          style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            color: Color(0xFF64748B),
+                          ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 5),
                     Text(
                       notification.title,
                       style: TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: notification.isRead ? FontWeight.w600 : FontWeight.bold,
+                        fontSize: 13.5,
+                        fontWeight: notification.isRead
+                            ? FontWeight.w600
+                            : FontWeight.w700,
                         color: AppColors.textPrimary,
+                        height: 1.3,
                       ),
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 3),
                     Text(
-                      notification.body,
-                      style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.35),
+                      cleanBody,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF475569),
+                        height: 1.35,
+                      ),
                     ),
                     if (notification.hasTarget)
-                      const Padding(
-                        padding: EdgeInsets.only(top: 6),
-                        child: Text(
-                          'Nhấn để xem chi tiết',
-                          style: TextStyle(fontSize: 12, color: AppColors.primary, fontWeight: FontWeight.w600),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 3.5),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFEFF6FF),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                                color: const Color(0xFFBFDBFE), width: 0.6),
+                          ),
+                          child: const Text(
+                            'Xem chi tiết →',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              color: Color(0xFF1D4ED8),
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                         ),
                       ),
                   ],
                 ),
               ),
 
-              // Unread blue dot indicator
-              if (!notification.isRead) ...<Widget>[
-                const SizedBox(width: 8),
-                Container(
-                  margin: const EdgeInsets.only(top: 8),
-                  width: 8,
-                  height: 8,
-                  decoration: const BoxDecoration(color: AppColors.primary, shape: BoxShape.circle),
+              // Trailing overflow dots
+              const Padding(
+                padding: EdgeInsets.only(top: 4, left: 4),
+                child: Icon(
+                  Icons.more_horiz_rounded,
+                  size: 16,
+                  color: Color(0xFF94A3B8),
                 ),
-              ],
+              ),
             ],
           ),
         ),
