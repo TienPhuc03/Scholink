@@ -14,6 +14,11 @@ abstract final class ApiEndpoints {
 
   static String get mqttBrokerUri {
     if (_envMqttBroker.isNotEmpty) return _envMqttBroker;
+    // A phone build only gets BACKEND_URL: EMQX runs on the same machine as the gateway.
+    if (_envBackendUrl.isNotEmpty) {
+      final String host = Uri.tryParse(_envBackendUrl)?.host ?? '';
+      if (host.isNotEmpty) return host;
+    }
     if (!kIsWeb && Platform.isAndroid) return '10.0.2.2';
     return 'localhost';
   }
@@ -36,6 +41,7 @@ abstract final class ApiEndpoints {
   // FR-PROF-05: field visibility and profile views
   static const String passportPrivacy = '/api/v1/profiles/me/privacy';
   static const String passportView = '/api/v1/profiles/me/view';
+  static const String passportCvSkills = '/api/v1/profiles/me/cv-skills';
   static const String profileSuggestions = '/api/v1/profiles/suggestions';
   static String publicProfile(String studentId) =>
       '/api/v1/profiles/$studentId';
@@ -48,6 +54,7 @@ abstract final class ApiEndpoints {
   static const String mediaUploadUrl = '/api/v1/media/upload-url';
   static String mediaComplete(String assetId) =>
       '/api/v1/media/$assetId/complete';
+  static String mediaAsset(String assetId) => '/api/v1/media/$assetId';
 
   // Applications (opportunity service, F19)
   static const String applicationPreviews = '/api/v1/applications/previews';
@@ -78,6 +85,11 @@ abstract final class ApiEndpoints {
 
   // Collaboration Service routes
   static const String teams = '/api/v1/teams';
+  static const String myTeams = '/api/v1/teams/me';
+  static const String competitionSuggestions =
+      '/api/v1/opportunities/suggestions';
+  static const String myCompetitionSuggestions =
+      '/api/v1/opportunities/suggestions/me';
   static String teamDetail(String id) => '/api/v1/teams/$id';
 
   // Team submission (APP-05, F37)
@@ -93,6 +105,7 @@ abstract final class ApiEndpoints {
   static String competitionTeams(String compId) =>
       '/api/v1/teams/competitions/$compId';
   static String joinTeam(String id) => '/api/v1/teams/$id/join-requests';
+  static const String myJoinRequests = '/api/v1/teams/join-requests/me';
   static String leaveTeam(String id) => '/api/v1/teams/$id/leave';
   static String teamJoinRequests(String teamId) =>
       '/api/v1/teams/$teamId/join-requests';

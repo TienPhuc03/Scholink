@@ -37,6 +37,13 @@ export interface IChatRepository {
   updateReadReceipt(roomId: string, userId: string, lastReadSeq: number): Promise<void>;
   getReadReceipt(roomId: string, userId: string): Promise<number>;
 
+  /**
+   * Atomically decides whether [userId] gets a push for a new message in [roomId]: no when they
+   * read the room within [activeMs] (they are in it), or were already pushed within [gapMs] and
+   * have not read since. Records the push when yes. Optional: without it every message pushes.
+   */
+  claimChatNotification?(roomId: string, userId: string, activeMs: number, gapMs: number): Promise<boolean>;
+
   // Outbox Worker
   findPendingOutboxEvents(limit?: number): Promise<OutboxRecord[]>;
   markOutboxPublished(id: string): Promise<void>;

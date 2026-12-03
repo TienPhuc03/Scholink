@@ -1,8 +1,6 @@
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/errors/failures.dart';
 import '../../core/errors/result.dart';
 import '../../core/services/user_avatar_service.dart';
@@ -16,7 +14,11 @@ import 'passport_repository.dart';
 enum PassportDocument {
   cv('CV', 'cvAssetId', 'CV (PDF)', <String>['pdf']),
   avatar('AVATAR', 'avatarAssetId', 'Ảnh đại diện',
-      <String>['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif']);
+      <String>['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif']),
+
+  /// Proof of one certificate; linked through `certificates[].assetId`, not a Passport field.
+  certificate('CERTIFICATE', '', 'Tệp minh chứng',
+      <String>['pdf', 'jpg', 'jpeg', 'png', 'webp', 'heic', 'heif']);
 
   final String category;
   final String field;
@@ -106,47 +108,18 @@ class PassportViewModel extends BaseViewModel {
   bool _hadVersionConflict = false;
   bool get hadVersionConflict => _hadVersionConflict;
 
-  Uint8List? _localAvatarBytes;
-  Uint8List? get localAvatarBytes => _localAvatarBytes;
-
-  static const String _avatarStorageKey = 'scholink_user_avatar_b64';
-
-  Future<void> initLocalAvatar() async {
-    try {
-      final SharedPreferences prefs = await SharedPreferences.getInstance();
-      final String? b64 = prefs.getString(_avatarStorageKey);
-      if (b64 != null && b64.isNotEmpty) {
-        _localAvatarBytes = base64Decode(b64);
-        notifyListeners();
-      }
-    } catch (_) {}
-  }
-
-  Future<void> saveLocalAvatar(Uint8List bytes) async {
-    _localAvatarBytes = bytes;
-    notifyListeners();
-    await UserAvatarService.instance.setAvatarBytes(bytes);
-    try {
-      final SharedPreferences prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_avatarStorageKey, base64Encode(bytes));
-    } catch (_) {}
-  }
-
-  Future<void> clearLocalAvatar() async {
-    _localAvatarBytes = null;
-    notifyListeners();
-    try {
-      final SharedPreferences prefs = await SharedPreferences.getInstance();
-      await prefs.remove(_avatarStorageKey);
-    } catch (_) {}
-  }
-
   PassportViewModel(this._repository,
       {MediaRepository? media, PassportFilePicker? pick})
       : _media = media,
         _pick = pick ?? _pickWithPlugin;
 
   bool get canUploadDocuments => _media != null;
+
+  bool get hasCv => (_passport?.cvAssetId ?? '').isNotEmpty;
+
+  /// Skills read from my CV for the edit form; nothing is saved until the form is.
+  Future<Result<CvSkills, Failure>> suggestSkillsFromCv() =>
+      _repository.suggestSkillsFromCv();
 
   /// Picks, checks and uploads [doc], then links it to the Passport. Returns true on success.
   Future<bool> uploadDocument(PassportDocument doc) async {
@@ -209,6 +182,38 @@ class PassportViewModel extends BaseViewModel {
     return false;
   }
 
+  /// Picks and uploads a certificate's proof file. Returns (assetId, fileName); null when the
+  /// user cancels. The certificate itself is saved with the rest of the form.
+  Future<Result<(String, String), Failure>?> uploadCertificateProof() async {
+    final MediaRepository? media = _media;
+    if (media == null) {
+      return const FailureResult<(String, String), Failure>(
+          ValidationFailure(message: 'Chưa thể tải tệp lên lúc này.'));
+    }
+    const PassportDocument doc = PassportDocument.certificate;
+    final PickedAttachment? file;
+    try {
+      file = await _pick(doc.extensions);
+    } catch (_) {
+      return const FailureResult<(String, String), Failure>(ValidationFailure(
+          message:
+              'Không mở được trình chọn tệp. Hãy cấp quyền truy cập tệp rồi thử lại.'));
+    }
+    if (file == null) return null;
+    final String? invalid = doc.validate(file.name, file.bytes);
+    if (invalid != null) {
+      return FailureResult<(String, String), Failure>(
+          ValidationFailure(message: invalid));
+    }
+    final Result<String, Failure> uploaded = await media.upload(file,
+        category: doc.category, mimeType: PassportDocument.mimeFor(file.name));
+    final String? assetId = uploaded.dataOrNull;
+    return assetId != null
+        ? SuccessResult<(String, String), Failure>((assetId, file.name))
+        : FailureResult<(String, String), Failure>(uploaded.errorOrNull ??
+            const ServerFailure(message: 'Tải tệp thất bại.'));
+  }
+
   /// Direct upload from bytes (e.g. from ImagePicker camera or gallery).
   Future<bool> uploadDocumentFromBytes(
     PassportDocument doc, {
@@ -233,7 +238,7 @@ class PassportViewModel extends BaseViewModel {
     notifyListeners();
 
     if (doc == PassportDocument.avatar) {
-      await saveLocalAvatar(bytes);
+      UserAvatarService.instance.setAvatarBytes(bytes);
     }
 
     final PickedAttachment attachment =
@@ -248,6 +253,10 @@ class PassportViewModel extends BaseViewModel {
     if (assetId == null) {
       _uploading = null;
       _documentError = uploaded.errorOrNull?.message ?? 'Tải tệp thất bại.';
+      // The preview must not outlive a failed upload.
+      if (doc == PassportDocument.avatar) {
+        UserAvatarService.instance.setFromServer(current.avatarUrl);
+      }
       notifyListeners();
       return false;
     }
@@ -262,8 +271,16 @@ class PassportViewModel extends BaseViewModel {
     final Failure? failure = saved.errorOrNull;
     if (failure == null) {
       _passport = saved.dataOrNull;
+      // Keep the local preview when the server sends no link (no object storage).
+      if (doc == PassportDocument.avatar &&
+          (_passport?.avatarUrl ?? '').isNotEmpty) {
+        UserAvatarService.instance.setFromServer(_passport!.avatarUrl);
+      }
       notifyListeners();
       return true;
+    }
+    if (doc == PassportDocument.avatar) {
+      UserAvatarService.instance.setFromServer(current.avatarUrl);
     }
     _documentError = failure.code == 'VERSION_MISMATCH'
         ? 'Hồ sơ vừa được cập nhật ở nơi khác. Đã tải lại, hãy tải tệp lên lần nữa.'
@@ -302,9 +319,7 @@ class PassportViewModel extends BaseViewModel {
     result.fold<void>(
       onSuccess: (PassportModel data) {
         _passport = data;
-        if (data.avatarUrl != null && data.avatarUrl!.isNotEmpty) {
-          UserAvatarService.instance.setAvatarUrl(data.avatarUrl!);
-        }
+        UserAvatarService.instance.setFromServer(data.avatarUrl);
         setSuccess();
       },
       onFailure: (Failure failure) {

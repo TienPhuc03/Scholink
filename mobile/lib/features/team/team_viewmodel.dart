@@ -27,6 +27,26 @@ class TeamViewModel extends BaseViewModel {
       <String, JoinRequestModel>{};
 
   List<TeamModel> get teams => _teams;
+
+  /// My teams in every competition ("Đội của tôi").
+  List<TeamModel> _myTeams = <TeamModel>[];
+  List<TeamModel> get myTeams => _myTeams;
+
+  /// Pseudo competition id: "Tìm đội" lists the teams of every open competition at once.
+  static const String allCompetitionsId = '__all__';
+
+  String? competitionTitleOf(String competitionId) => _competitions
+      .where((CompetitionOption c) => c.id == competitionId)
+      .firstOrNull
+      ?.title;
+
+  /// Competitions a team can be formed for (catalog + my suggestions under review).
+  List<CompetitionOption> _competitions = <CompetitionOption>[];
+  List<CompetitionOption> get competitions => _competitions;
+  bool _competitionsLoaded = false;
+  bool get competitionsLoaded => _competitionsLoaded;
+  String? _competitionsError;
+  String? get competitionsError => _competitionsError;
   String? get currentUserId => _currentUserId;
   String? get actionFeedback => _actionFeedback;
   String? get actionError => _actionError;
@@ -66,14 +86,85 @@ class TeamViewModel extends BaseViewModel {
     return rawMessage;
   }
 
-  Future<void> loadTeams(String competitionId) async {
-    setLoading();
-    _actionFeedback = null;
+  Future<void> loadCompetitions() async {
+    final Result<List<CompetitionOption>, Failure> result =
+        await _repository.getCompetitions();
+    result.fold<void>(
+      onSuccess: (List<CompetitionOption> data) {
+        _competitions = data;
+        _competitionsError = null;
+      },
+      onFailure: (Failure f) => _competitionsError = f.message,
+    );
+    _competitionsLoaded = true;
+    notifyListeners();
+  }
+
+  Future<void> loadMyTeams() async {
+    if (_currentUserId == null) return;
+    final Result<List<TeamModel>, Failure> result =
+        await _repository.getMyTeams();
+    result.fold<void>(
+      onSuccess: (List<TeamModel> data) {
+        _myTeams = data;
+        notifyListeners();
+      },
+      onFailure: (_) {}, // keep the last list; the competition list still works
+    );
+  }
+
+  /// Sends a competition that is not in the app for admin review. Returns it (pending, or the
+  /// existing one with the same link) so the caller can create the team for it right away.
+  Future<CompetitionOption?> suggestCompetition({
+    required String sourceUrl,
+    required String title,
+    required DateTime registerDeadline,
+    String? organizerName,
+  }) async {
     _actionError = null;
+    final Result<CompetitionOption, Failure> result =
+        await _repository.suggestCompetition(
+      sourceUrl: sourceUrl,
+      title: title,
+      registerDeadline: registerDeadline,
+      organizerName: organizerName,
+    );
+    return result.fold<CompetitionOption?>(
+      onSuccess: (CompetitionOption c) {
+        _competitions = <CompetitionOption>[
+          c,
+          ..._competitions.where((CompetitionOption o) => o.id != c.id),
+        ];
+        notifyListeners();
+        return c;
+      },
+      onFailure: (Failure f) {
+        _actionError = f.message;
+        notifyListeners();
+        return null;
+      },
+    );
+  }
+
+  /// [competitionId] empty: no competition chosen yet, only "Đội của tôi" is loaded.
+  Future<void> loadTeams(String competitionId) async {
+    // Feedback is not cleared here: actions call loadTeams right before the view reads it.
+    setLoading();
     await initUser();
+    final Future<void> mine = loadMyTeams();
+    if (competitionId.isEmpty) {
+      _teams = <TeamModel>[];
+      await mine;
+      setSuccess();
+      return;
+    }
 
     final Result<List<TeamModel>, Failure> result =
-        await _repository.getTeamsByCompetition(competitionId);
+        competitionId == allCompetitionsId
+            ? await _getAllTeams()
+            : await _repository.getTeamsByCompetition(competitionId);
+    await mine;
+    if (_currentUserId != null) await _loadMyRequests();
 
     result.fold<void>(
       onSuccess: (List<TeamModel> data) {
@@ -81,7 +172,7 @@ class TeamViewModel extends BaseViewModel {
         setSuccess();
         // Automatically fetch join requests for teams where current user is Leader
         if (_currentUserId != null) {
-          for (final TeamModel t in _teams) {
+          for (final TeamModel t in <TeamModel>{..._teams, ..._myTeams}) {
             if (t.isLeader(_currentUserId!)) {
               loadJoinRequests(t.id);
             }
@@ -91,6 +182,43 @@ class TeamViewModel extends BaseViewModel {
       onFailure: (Failure failure) {
         setError(_formatErrorMessage(failure.message));
       },
+    );
+  }
+
+  /// No "all teams" endpoint: one request per open competition. Fails only if every one fails.
+  Future<Result<List<TeamModel>, Failure>> _getAllTeams() async {
+    if (!_competitionsLoaded) await loadCompetitions();
+    final List<Result<List<TeamModel>, Failure>> all = await Future.wait(
+      _competitions
+          .where((CompetitionOption c) => !c.isPending)
+          .map((CompetitionOption c) => _repository.getTeamsByCompetition(c.id)),
+    );
+    final Failure? failure = all
+        .map((Result<List<TeamModel>, Failure> r) => r.errorOrNull)
+        .whereType<Failure>()
+        .firstOrNull;
+    if (failure != null && all.every((r) => r.errorOrNull != null)) {
+      return FailureResult<List<TeamModel>, Failure>(failure);
+    }
+    return SuccessResult<List<TeamModel>, Failure>(<TeamModel>[
+      for (final Result<List<TeamModel>, Failure> r in all) ...?r.dataOrNull,
+    ]);
+  }
+
+  /// Server copy of my pending requests; replaces the local map (a request the leader
+  /// accepted or rejected meanwhile drops out). A failed load keeps what we had.
+  Future<void> _loadMyRequests() async {
+    final Result<List<JoinRequestModel>, Failure> result =
+        await _repository.getMyJoinRequests();
+    result.fold<void>(
+      onSuccess: (List<JoinRequestModel> mine) {
+        _mySentRequests
+          ..clear()
+          ..addAll(<String, JoinRequestModel>{
+            for (final JoinRequestModel r in mine) r.teamId: r,
+          });
+      },
+      onFailure: (_) {},
     );
   }
 
@@ -215,7 +343,8 @@ class TeamViewModel extends BaseViewModel {
       onFailure: (Failure failure) {
         final String msg = _formatErrorMessage(failure.message);
         _actionError = msg;
-        setError(msg);
+        // E.g. 409 "already pending": reload so the card shows the real request state.
+        loadTeams(competitionId);
         return false;
       },
     );

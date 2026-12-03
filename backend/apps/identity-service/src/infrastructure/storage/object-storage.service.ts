@@ -1,5 +1,6 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import * as crypto from 'crypto';
+import * as os from 'os';
 
 const REGION = 'us-east-1';
 const SERVICE = 's3';
@@ -53,6 +54,25 @@ export function presignS3Url(params: {
   return `${url.origin}${path}?${canonicalQuery}&X-Amz-Signature=${signature}`;
 }
 
+/** Virtual adapters (WSL, Docker, VPN, VMs) are not reachable from a phone on the same Wi-Fi. */
+const VIRTUAL_NIC = /vEthernet|WSL|Docker|docker|br-|veth|VirtualBox|VMware|Hyper-V|Loopback|tailscale|ZeroTier|utun|awdl/i;
+
+/**
+ * This machine's LAN IPv4 as a phone on the same network sees it, read again on every call so a
+ * network change needs no restart. Wi-Fi/Ethernet adapters win over anything else.
+ */
+export function currentLanIp(interfaces: NodeJS.Dict<os.NetworkInterfaceInfo[]> = os.networkInterfaces()): string | undefined {
+  const candidates = Object.entries(interfaces)
+    .filter(([name]) => !VIRTUAL_NIC.test(name))
+    .flatMap(([name, infos]) =>
+      (infos ?? [])
+        .filter((i) => i.family === 'IPv4' && !i.internal && !i.address.startsWith('169.254.'))
+        .map((i) => ({ name, address: i.address })),
+    );
+  const physical = candidates.find((c) => /wi-?fi|wlan|ethernet|^en|^eth/i.test(c.name));
+  return (physical ?? candidates[0])?.address;
+}
+
 export interface StoredObject {
   readonly sizeBytes: number;
   readonly bytes: Buffer;
@@ -89,9 +109,14 @@ export class ObjectStorageService implements OnModuleInit {
     return `${this.scheme}://${this.endpoint}:${this.port}`;
   }
 
-  /** Origin handed to clients (the Android emulator reaches the host as 10.0.2.2). */
+  /**
+   * Origin handed to clients. MINIO_PUBLIC_ENDPOINT empty or `auto`: this machine's current LAN IP
+   * (phone and emulator both reach it). Any other value is used as is (a domain in production).
+   */
   private get publicOrigin(): string {
-    return `${this.scheme}://${process.env.MINIO_PUBLIC_ENDPOINT || this.endpoint}:${this.port}`;
+    const configured = process.env.MINIO_PUBLIC_ENDPOINT?.trim();
+    const host = configured && configured !== 'auto' ? configured : currentLanIp() || this.endpoint;
+    return `${this.scheme}://${host}:${this.port}`;
   }
 
   private sign(method: 'GET' | 'PUT' | 'HEAD', origin: string, objectKey: string | undefined, ttl: number, extra?: Record<string, string>) {

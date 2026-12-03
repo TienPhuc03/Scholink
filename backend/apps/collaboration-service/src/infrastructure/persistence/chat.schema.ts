@@ -132,6 +132,10 @@ export class ReadReceiptModel {
 
   @Prop({ default: Date.now })
   readAt: Date;
+
+  /** Last chat push sent to this user for this room (see claimChatNotification). */
+  @Prop()
+  lastNotifiedAt?: Date;
 }
 
 export const ReadReceiptSchema = SchemaFactory.createForClass(ReadReceiptModel);

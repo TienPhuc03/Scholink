@@ -1,4 +1,4 @@
-import { ObjectStorageService, presignS3Url } from './object-storage.service';
+import { ObjectStorageService, currentLanIp, presignS3Url } from './object-storage.service';
 
 describe('presignS3Url (SigV4 query-string signing for MinIO)', () => {
   it('matches the published AWS SigV4 presigned GET example', () => {
@@ -44,5 +44,25 @@ describe('presignS3Url (SigV4 query-string signing for MinIO)', () => {
 
     expect(disposition(true)).toBe('inline; filename="CV _Nguy_n_.pdf"');
     expect(disposition(false)).toBe('attachment; filename="CV _Nguy_n_.pdf"');
+  });
+});
+
+describe('currentLanIp (host of presigned links handed to the phone)', () => {
+  const nic = (address: string, internal = false) =>
+    ({ address, family: 'IPv4', internal, netmask: '', mac: '', cidr: null }) as any;
+
+  it('picks the Wi-Fi address, never WSL/Docker adapters or loopback', () => {
+    expect(
+      currentLanIp({
+        'vEthernet (WSL (Hyper-V firewall))': [nic('172.19.192.1')],
+        'Loopback Pseudo-Interface 1': [nic('127.0.0.1', true)],
+        'Wi-Fi': [nic('172.20.10.6')],
+      }),
+    ).toBe('172.20.10.6');
+  });
+
+  it('follows a network change and skips link-local addresses', () => {
+    expect(currentLanIp({ 'Wi-Fi': [nic('169.254.3.4')], Ethernet: [nic('192.168.1.56')] })).toBe('192.168.1.56');
+    expect(currentLanIp({ 'vEthernet (WSL)': [nic('172.19.192.1')] })).toBeUndefined();
   });
 });

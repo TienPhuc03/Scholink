@@ -179,7 +179,11 @@ export class MongooseChatRepository implements IChatRepository {
         {
           $inc: { lastSeq: 1, version: 1 },
           $set: {
-            lastMessageSnippet: content.startsWith('[image]') ? '[Hình ảnh]' : content.substring(0, 50),
+            lastMessageSnippet: content.startsWith('[image]')
+              ? '[Hình ảnh]'
+              : content.startsWith('[file:')
+                ? '[Tệp đính kèm]'
+                : content.substring(0, 50),
             lastMessageAt: new Date(),
           },
         },
@@ -307,6 +311,30 @@ export class MongooseChatRepository implements IChatRepository {
       },
       { upsert: true },
     );
+  }
+
+  async claimChatNotification(roomId: string, userId: string, activeMs: number, gapMs: number): Promise<boolean> {
+    const now = Date.now();
+    // Never opened the room: no receipt yet, so create it as "read long ago".
+    await this.receiptModel.updateOne(
+      { roomId, userId },
+      { $setOnInsert: { lastReadSeq: 0, readAt: new Date(0) } },
+      { upsert: true },
+    );
+    const res = await this.receiptModel.updateOne(
+      {
+        roomId,
+        userId,
+        readAt: { $lt: new Date(now - activeMs) },
+        $or: [
+          { lastNotifiedAt: { $exists: false } },
+          { lastNotifiedAt: { $lt: new Date(now - gapMs) } },
+          { $expr: { $lt: ['$lastNotifiedAt', '$readAt'] } },
+        ],
+      },
+      { $set: { lastNotifiedAt: new Date(now) } },
+    );
+    return res.modifiedCount > 0;
   }
 
   async getReadReceipt(roomId: string, userId: string): Promise<number> {

@@ -13,6 +13,8 @@ export interface ActiveMembershipRecord {
 
 export interface ITeamRepository {
   findById(id: string): Promise<Team | null>;
+  /** Teams the student is in, across all competitions (newest first). */
+  findByMember(studentId: string): Promise<Team[]>;
   findByCompetitionAndStudent(competitionId: string, studentId: string): Promise<Team | null>;
   findManyByCompetition(
     competitionId: string,
@@ -41,6 +43,7 @@ export interface ITeamRepository {
   findJoinRequestById(id: string): Promise<JoinRequest | null>;
   findPendingJoinRequest(teamId: string, applicantId: string): Promise<JoinRequest | null>;
   findJoinRequestsByTeam(teamId: string): Promise<JoinRequest[]>;
+  findPendingJoinRequestsByApplicant(applicantId: string): Promise<JoinRequest[]>;
   updateJoinRequest(request: JoinRequest): Promise<void>;
   cancelPendingJoinRequests(studentId: string, competitionId: string, exceptRequestId?: string): Promise<void>;
 
