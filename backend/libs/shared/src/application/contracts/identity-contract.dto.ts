@@ -237,7 +237,7 @@ export const CreateConsentDtoSchema = z.object({
     .default(['SNAPSHOT', 'ATTACHMENTS']),
 });
 
-export type CreateConsentDto = z.infer<typeof CreateConsentDtoSchema>;
+export type CreateConsentDto = z.input<typeof CreateConsentDtoSchema>;
 
 /**
  * F40 Backend — FR-AUTH-08, Mục 28, Mục 29, D06 & E13 SRS:

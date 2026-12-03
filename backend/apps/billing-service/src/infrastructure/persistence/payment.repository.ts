@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Model } from 'mongoose';
 import { IPaymentRepository } from '../../domain/ports/payment.repository.port';
@@ -6,10 +6,30 @@ import { PaymentOrder, PaymentStatus } from '../../domain/payment.entity';
 import { PaymentOrderModel, PaymentOrderDocument } from './payment.schema';
 
 @Injectable()
-export class MongoosePaymentRepository implements IPaymentRepository {
+export class MongoosePaymentRepository implements IPaymentRepository, OnModuleInit {
+  private readonly logger = new Logger(MongoosePaymentRepository.name);
+
   constructor(
     @InjectModel(PaymentOrderModel.name) private readonly model: Model<PaymentOrderDocument>,
   ) {}
+
+  async onModuleInit(): Promise<void> {
+    if (process.env.NODE_ENV === 'test') return;
+    try {
+      const indexes = await this.model.collection.indexes();
+      const legacyIdx = indexes.find(
+        (idx) => idx.name === 'provider_1_merchantOrderId_1' && !idx.partialFilterExpression,
+      );
+      if (legacyIdx) {
+        await this.model.collection.dropIndex('provider_1_merchantOrderId_1');
+        await this.model.syncIndexes();
+        this.logger.log('Đã nâng cấp index provider_1_merchantOrderId_1 sang partialFilterExpression.');
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`Không thể đồng bộ index payment_orders: ${msg}`);
+    }
+  }
 
   async findById(id: string): Promise<PaymentOrder | null> {
     const doc = await this.model.findOne({ id }).exec();
@@ -50,6 +70,7 @@ export class MongoosePaymentRepository implements IPaymentRepository {
       amountVnd: order.amountVnd,
       provider: order.props.provider,
       orderCode: order.props.orderCode,
+      merchantOrderId: order.props.orderCode ? String(order.props.orderCode) : order.id,
       checkoutUrl: order.props.checkoutUrl,
       qrCode: order.props.qrCode,
       status: order.status,

@@ -18,7 +18,19 @@ export default function Crawler({ q }) {
 
   const act = async (src, path, body, msg) => {
     setPending(`${src.id}:${path}`);
-    try { await post(`${BASE}/sources/${src.id}/${path}`, body); toast(msg); state.reload(); } catch (e) { toast(e.message, 'error'); }
+    try {
+      const result = await post(`${BASE}/sources/${src.id}/${path}`, body);
+      if (result?.success === false) {
+        toast(result.error || result.message || 'Không thể thu thập dữ liệu từ nguồn này.', 'error');
+      } else if (result?.ingestResult) {
+        toast(`Thu thập ${result.ingestResult.total} mục, thêm ${result.ingestResult.added} vào hàng chờ duyệt.`);
+      } else {
+        toast(msg);
+      }
+      state.reload();
+    } catch (e) {
+      toast(e.message, 'error');
+    }
     setPending(null);
   };
 
@@ -117,7 +129,7 @@ function AddSourceModal({ onClose, onDone }) {
       footer={<><button className="btn btn-neutral" onClick={onClose}>Hủy</button><button className="btn btn-primary" onClick={submit} disabled={busy || !f.name.trim() || !f.url.trim()}>Đăng ký nguồn</button></>}>
       <div className="form-grid">
         <label className="field full"><span className="field-label">Tên nguồn <span className="req">*</span></span><input className="input" value={f.name} onChange={set('name')} autoFocus /></label>
-        <label className="field full"><span className="field-label">URL feed <span className="req">*</span></span><input className="input mono" type="url" placeholder="https://.../feed.xml" value={f.url} onChange={set('url')} /></label>
+        <label className="field full"><span className="field-label">URL RSS hoặc API Codeforces/CodeChef <span className="req">*</span></span><input className="input mono" type="url" placeholder="https://.../feed.xml" value={f.url} onChange={set('url')} /></label>
         <label className="field">
           <span className="field-label">Loại cơ hội</span>
           <select className="select" value={f.type} onChange={set('type')}><option value="SCHOLARSHIP">Học bổng</option><option value="COMPETITION">Cuộc thi</option></select>

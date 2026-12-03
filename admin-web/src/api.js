@@ -16,8 +16,8 @@ export const session = {
 let onExpired = () => {};
 export const setOnExpired = (fn) => { onExpired = fn; };
 
-async function raw(path, { method = 'GET', body, token } = {}) {
-  const headers = {};
+async function raw(path, { method = 'GET', body, token, headers: extraHeaders } = {}) {
+  const headers = { ...(extraHeaders || {}) };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = `Bearer ${token}`;
   const res = await fetch(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
@@ -78,8 +78,17 @@ export async function login(email, password) {
   return data;
 }
 
+export async function publicPost(path, body = {}) {
+  const { res, data } = await raw(path, { method: 'POST', body });
+  if (!res.ok) throw new Error(errorMessage(data, res));
+  return data;
+}
+
+export const uid = (prefix = 'req') =>
+  `${prefix}_${crypto?.randomUUID?.() || `${Date.now()}_${Math.random().toString(36).slice(2)}`}`;
+
 export const get = (p) => api(p);
-export const post = (p, body = {}) => api(p, { method: 'POST', body });
+export const post = (p, body = {}, headers) => api(p, { method: 'POST', body, headers });
 export const put = (p, body = {}) => api(p, { method: 'PUT', body });
 export const patch = (p, body = {}) => api(p, { method: 'PATCH', body });
 export const del = (p) => api(p, { method: 'DELETE' });

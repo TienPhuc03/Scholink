@@ -72,6 +72,7 @@ export class MediaUseCase {
     if (!ownerId || !ownerId.trim()) {
       throw new DomainException(ErrorCode.UNAUTHENTICATED, 'Yêu cầu đăng nhập để tải tệp lên', 401);
     }
+    this.requireProductionStorage();
 
     const assetId = `ast_${crypto.randomUUID()}`;
     const asset = MediaAsset.createInitiated({
@@ -114,7 +115,8 @@ export class MediaUseCase {
    * đối chiếu chữ ký nhị phân (Magic Bytes) và quét mã độc (EICAR / Embedded JS).
    * Chỉ khi an toàn tuyệt đối mới chuyển sang READY; nếu vi phạm chuyển sang REJECTED.
    */
-  async completeUpload(ownerId: string, assetId: string, dto: CompleteUploadDto = {}) {
+  async completeUpload(ownerId: string, assetId: string, dto: Partial<CompleteUploadDto> = {}) {
+    this.requireProductionStorage();
     const asset = await this.passportRepo.findMediaAssetById(assetId);
     if (!asset) {
       throw DomainException.notFound('MediaAsset');
@@ -151,6 +153,16 @@ export class MediaUseCase {
     }
 
     return this.toResponse(updatedAsset);
+  }
+
+  private requireProductionStorage(): void {
+    if (process.env.NODE_ENV === 'production' && !this.storage?.enabled) {
+      throw new DomainException(
+        ErrorCode.ASSET_NOT_AVAILABLE,
+        'Kho tệp hiện không khả dụng',
+        503,
+      );
+    }
   }
 
   /**

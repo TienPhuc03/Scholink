@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Briefcase, Plus, KanbanSquare, CalendarClock, ExternalLink, RefreshCw } from 'lucide-react';
+import { Briefcase, Plus, KanbanSquare, CalendarClock, ExternalLink, RefreshCw, Sparkles } from 'lucide-react';
 import { get, post } from '../api.js';
 import { Loader, Modal, OppStatus, Pager, Pill, TYPE_LABEL, fmtDate, hoursLeft, matches, navigate, useAsync, usePaged, useToast } from '../ui.jsx';
 
@@ -11,6 +11,20 @@ export default function Opportunities({ user, q }) {
   const [type, setType] = useState('');
   const [creating, setCreating] = useState(false);
   const [extending, setExtending] = useState(null);
+  const [boosting, setBoosting] = useState(null);
+
+  const boostOpp = async (o) => {
+    setBoosting(o.id);
+    try {
+      await post(`/api/v1/opportunities/${o.id}/boost`, {});
+      toast(`Đã ghim nổi bật "${o.title}"`);
+      state.reload();
+    } catch (e) {
+      toast(e.message, 'error');
+    } finally {
+      setBoosting(null);
+    }
+  };
 
   const list = (state.data || [])
     .filter((o) => (!status || o.status === status) && (!type || o.type === type) && matches(q, o.title, o.organizerName, o.id, ...(o.tags || [])))
@@ -53,18 +67,32 @@ export default function Opportunities({ user, q }) {
                       return (
                         <tr key={o.id}>
                           <td style={{ maxWidth: 420 }}>
-                            <div className="entity-name">{o.title}</div>
+                            <div className="row wrap">
+                              <span className="entity-name">{o.title}</span>
+                              {o.isPromoted && <Pill tone="info" dot={false}>Nổi bật</Pill>}
+                            </div>
                             <div className="entity-sub">{o.organizerName} · <span className="mono">{o.id}</span></div>
                           </td>
                           <td><span className="chip">{TYPE_LABEL[o.type]}{o.competitionMode === 'TEAM' ? ' · Đội' : ''}</span></td>
                           <td><OppStatus status={o.status} /></td>
                           <td className="num">
-                            <div>{fmtDate(o.registerDeadline)}</div>
+                            <div>{o.registerDeadline ? fmtDate(o.registerDeadline) : 'Chưa xác minh'}</div>
                             {h < 0 ? <Pill tone="neutral">Đã hết hạn</Pill> : h < 48 ? <Pill tone="warning">Còn {Math.ceil(h)}h</Pill> : null}
                           </td>
                           <td>{o.applyMode === 'EXTERNAL' ? <a href={o.sourceUrl} target="_blank" rel="noreferrer" className="row"><ExternalLink size={14} /> Bên ngoài</a> : <span className="chip">Trong ứng dụng</span>}</td>
                           <td className="actions">
-                            {isAdmin && <button className="icon-btn" title="Gia hạn" aria-label="Gia hạn" onClick={() => setExtending(o)}><CalendarClock size={16} /></button>}
+                            {o.status === 'PUBLISHED' && !o.isPromoted && (
+                              <button
+                                className="icon-btn"
+                                title="Ghim nổi bật"
+                                aria-label="Ghim nổi bật"
+                                disabled={boosting === o.id}
+                                onClick={() => boostOpp(o)}
+                              >
+                                <Sparkles size={16} color="var(--primary)" />
+                              </button>
+                            )}
+                            {isAdmin && o.registerDeadline && <button className="icon-btn" title="Gia hạn" aria-label="Gia hạn" onClick={() => setExtending(o)}><CalendarClock size={16} /></button>}
                             {o.applyMode !== 'EXTERNAL' && (
                               <button className="btn btn-sm btn-tint" onClick={() => navigate('kanban', { opp: o.id })}><KanbanSquare size={14} /> Hồ sơ</button>
                             )}

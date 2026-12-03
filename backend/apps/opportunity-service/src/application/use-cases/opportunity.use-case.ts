@@ -231,7 +231,9 @@ export class OpportunityUseCase {
     return Object.freeze({
       ...props,
       id: opportunity.id,
-      registerDeadline: opportunity.registerDeadline.toISOString(),
+      registerDeadline: Number.isFinite(opportunity.registerDeadline?.getTime())
+        ? opportunity.registerDeadline.toISOString()
+        : null,
       submitDeadline: props.submitDeadline
         ? props.submitDeadline.toISOString()
         : undefined,

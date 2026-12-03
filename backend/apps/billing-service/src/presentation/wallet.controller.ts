@@ -1,6 +1,6 @@
 import { Controller, Get, Post, Body, Param, Headers, Req, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiHeader } from '@nestjs/swagger';
-import { WalletUseCase } from '../application/use-cases/wallet.use-case';
+import { assertSandboxAllowed, WalletUseCase } from '../application/use-cases/wallet.use-case';
 import {
   TopupDto,
   TopupDtoSchema,
@@ -14,24 +14,19 @@ import {
   Idempotent,
   AuthenticatedUser,
   Public,
-  DomainException,
-  ErrorCode,
 } from '@shared';
-
-const assertSandboxAllowed = () => {
-  if (process.env.NODE_ENV !== 'development' && process.env.NODE_ENV !== 'test') {
-    throw new DomainException(
-      ErrorCode.FORBIDDEN_RESOURCE,
-      'Chức năng thanh toán sandbox đã bị tắt trên môi trường này',
-      403,
-    );
-  }
-};
 
 @ApiTags('Wallet & Billing (Billing Microservice)')
 @Controller('api/v1')
 export class WalletController {
   constructor(private readonly walletUseCase: WalletUseCase) {}
+
+  @Get('wallet/capabilities')
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  getWalletCapabilities() {
+    return this.walletUseCase.getWalletCapabilities();
+  }
 
   @Get('wallet')
   @ApiBearerAuth()
