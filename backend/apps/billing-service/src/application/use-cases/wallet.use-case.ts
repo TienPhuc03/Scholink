@@ -109,7 +109,10 @@ export class WalletUseCase {
     assertProviderAllowed(dto.provider);
     const orderId = `pay_${crypto.randomUUID()}`;
     // PayOS yêu cầu orderCode dạng số nguyên dương an toàn (tối đa 9007199254740991)
-    const orderCode = Math.floor(Date.now() / 1000) * 1000 + Math.floor(Math.random() * 900 + 100);
+    const newOrderCode = () => Math.floor(Date.now() / 1000) * 1000 + Math.floor(Math.random() * 900 + 100);
+    let orderCode = newOrderCode();
+    // Tránh trùng mã: webhook tìm đơn theo orderCode nên hai đơn trùng mã sẽ bị gắn nhầm tiền.
+    while (await this.paymentRepo.findByOrderCode(orderCode)) orderCode = newOrderCode();
 
     const adapter = this.gatewayFactory?.getAdapter(dto.provider);
     const description = `Scholink nap ${dto.amountVnd / 1000}k`;
