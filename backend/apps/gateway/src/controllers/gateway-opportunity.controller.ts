@@ -14,7 +14,7 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { ClientGrpc } from '@nestjs/microservices';
-import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiQuery } from '@nestjs/swagger';
 import { firstValueFrom } from 'rxjs';
 import {
   ZodValidationPipe,
@@ -83,6 +83,19 @@ export class GatewayOpportunityController implements OnModuleInit {
   @Public()
   @Get()
   @ApiOperation({ summary: 'Danh sách học bổng & cuộc thi (Hỗ trợ Chế độ Khách FR-AUTH-01)' })
+  @ApiQuery({ name: 'type', required: false, enum: ['SCHOLARSHIP', 'COMPETITION'] })
+  @ApiQuery({ name: 'keyword', required: false, type: String, description: 'Ví dụ: hackathon' })
+  @ApiQuery({ name: 'fundingLevel', required: false, enum: ['FULL', 'PARTIAL', 'OTHER', 'FREE_ENTRY'] })
+  @ApiQuery({ name: 'applyMode', required: false, enum: ['IN_APP', 'EXTERNAL'] })
+  @ApiQuery({ name: 'includeClosed', required: false, type: Boolean })
+  @ApiQuery({ name: 'minGpa', required: false, type: Number })
+  @ApiQuery({ name: 'requiredIelts', required: false, type: Number })
+  @ApiQuery({ name: 'isPromoted', required: false, type: Boolean })
+  @ApiQuery({ name: 'sortBy', required: false, enum: ['registerDeadline', 'createdAt', 'isPromoted'] })
+  @ApiQuery({ name: 'sortOrder', required: false, enum: ['asc', 'desc'] })
+  @ApiQuery({ name: 'limit', required: false, type: Number, example: 10 })
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  @ApiQuery({ name: 'cursor', required: false, type: String, description: 'Dùng nextCursor từ trang trước.' })
   @ApiResponse({ status: 200, description: 'Danh sách cơ hội đã công bố' })
   async list(
     @Query(new ZodValidationPipe(QueryOpportunityDtoSchema)) query: QueryOpportunityDto,

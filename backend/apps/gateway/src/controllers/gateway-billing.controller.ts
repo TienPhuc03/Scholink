@@ -8,7 +8,7 @@ import {
   Headers,
   HttpException,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiHeader } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiHeader } from '@nestjs/swagger';
 import { JwtAuthGuard, Public, DomainException, ErrorCode } from '@shared';
 
 const BILLING_URL = () => process.env.BILLING_SERVICE_URL || 'http://localhost:3004';
@@ -53,8 +53,14 @@ export class GatewayBillingController {
   @Post('payments/topups')
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
-  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    description: 'Đổi khóa cho mỗi đơn nạp mới.',
+    schema: { type: 'string', example: 'demo-topup-001' },
+  })
   @ApiOperation({ summary: 'Khởi tạo đơn nạp tiền vào ví qua cổng thanh toán (PayOS VietQR / Sandbox)' })
+  @ApiBody({ schema: { type: 'object', example: { amountVnd: 10000, provider: 'PAYOS' } } })
   @ApiResponse({ status: 201, description: 'Tạo đơn nạp thành công' })
   async createTopup(
     @Headers('authorization') auth: string,
@@ -146,8 +152,14 @@ export class GatewayBillingController {
 
   @Post('wallet/purchases')
   @ApiBearerAuth()
+  @ApiBody({ schema: { type: 'object', example: { skuCode: 'PLUS_1_MONTH', priceVersion: 1 } } })
   @UseGuards(JwtAuthGuard)
-  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    description: 'Đổi khóa cho mỗi lượt mua mới.',
+    schema: { type: 'string', example: 'demo-wallet-purchase-001' },
+  })
   @ApiOperation({ summary: 'Mua gói dịch vụ / tính năng (Plus, Boost, Badge)' })
   @ApiResponse({ status: 200, description: 'Mua thành công' })
   async purchaseSku(
