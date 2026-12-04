@@ -92,5 +92,9 @@ captures/
 backups/
 **/backups/
 
+# Local report files
+/Scholink_Bao_cao_Phu.docx
+/docs/anh-bao-cao/
+
 # TV2 E2E run output (node backend/scripts/e2e-tv2.js)
 e2e-tv2-results.json
