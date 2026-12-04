@@ -1,6 +1,8 @@
 overrides:
   "express>body-parser": "^2.4.0"
   "@nestjs/swagger>js-yaml": "^5.5.0"
+  "uuid@<11.1.1": "11.1.1"
+  "websocket-driver@<0.8.2": "0.8.2"
 allowBuilds:
   "@scarf/scarf": true
   protobufjs: true
@@ -8,6 +10,7 @@ allowBuilds:
   keccak: true
   msgpackr-extract: false
   '@firebase/util': false
+  tesseract.js: false
 packages:
   - "apps/*"
   - "libs/*"

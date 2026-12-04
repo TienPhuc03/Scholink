@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/constants/app_colors.dart';
+import '../../core/errors/failures.dart';
+import '../../core/errors/result.dart';
 import '../auth/widgets/auth_widgets.dart';
 import 'passport_model.dart';
 import 'passport_validators.dart';
@@ -14,7 +16,13 @@ import 'suggest_field.dart';
 class PassportEditView extends StatefulWidget {
   final PassportViewModel viewModel;
 
-  const PassportEditView({super.key, required this.viewModel});
+  /// First login with an incomplete Passport: the form is shown as 3 steps. Education
+  /// (school, major, start year, GPA) is required to finish; bio and skills may be left
+  /// empty, and the whole flow can be skipped (pops `false`).
+  final bool onboarding;
+
+  const PassportEditView(
+      {super.key, required this.viewModel, this.onboarding = false});
 
   @override
   State<PassportEditView> createState() => _PassportEditViewState();
@@ -46,6 +54,19 @@ class _PassportEditViewState extends State<PassportEditView> {
   TextEditingController get _gpa => _gpaScale == 4 ? _gpa4 : _gpa10;
 
   Map<String, String?> _errors = <String, String?>{};
+
+  /// Onboarding step: 0 education (required), 1 basic info, 2 skills (both optional).
+  int _step = 0;
+  static const List<String> _stepTitles = <String>[
+    'Học vấn',
+    'Thông tin cơ bản',
+    'Kỹ năng'
+  ];
+  static const List<List<String>> _stepErrorKeys = <List<String>>[
+    <String>['institution', 'major', 'startYear', 'endYear', 'gpa'],
+    <String>['fullName', 'bio', 'region', 'phone'],
+    <String>['skill'],
+  ];
 
   @override
   void initState() {
@@ -200,6 +221,36 @@ class _PassportEditViewState extends State<PassportEditView> {
     }
   }
 
+  /// Onboarding: validates only the current step; school, major, start year and GPA are
+  /// required here (the server needs the start year for any education entry).
+  Future<void> _next() async {
+    FocusScope.of(context).unfocus();
+    _validate();
+    if (_step == 0) {
+      if (_institution.text.trim().isEmpty) {
+        _errors['institution'] = 'Nhập tên trường.';
+      }
+      if (_major.text.trim().isEmpty) {
+        _errors['major'] = 'Nhập chuyên ngành.';
+      }
+      if (_startYear.text.trim().isEmpty) {
+        _errors['startYear'] = 'Nhập năm bắt đầu.';
+      }
+      if (_gpa.text.trim().isEmpty) {
+        _errors['gpa'] = 'Nhập GPA.';
+      }
+    }
+    if (_stepErrorKeys[_step].any((String k) => _errors[k] != null)) {
+      setState(() {});
+      return;
+    }
+    if (_step < _stepTitles.length - 1) {
+      setState(() => _step++);
+      return;
+    }
+    await _save();
+  }
+
   Future<bool> _confirmDiscard() async {
     if (!_isDirty) return true;
     final bool? discard = await showDialog<bool>(
@@ -228,6 +279,51 @@ class _PassportEditViewState extends State<PassportEditView> {
           content: Text(msg),
           backgroundColor: isError ? AppColors.error : null),
     );
+  }
+
+  bool _readingCv = false;
+
+  /// Reads the CV, lets the student pick and correct the skills, then adds them to the form.
+  Future<void> _fillSkillsFromCv() async {
+    setState(() => _readingCv = true);
+    final Result<CvSkills, Failure> r =
+        await widget.viewModel.suggestSkillsFromCv();
+    if (!mounted) return;
+    setState(() => _readingCv = false);
+    final CvSkills? found = r.dataOrNull;
+    if (found == null) {
+      _showSnack(r.errorOrNull?.message ?? 'Không đọc được CV.', isError: true);
+      return;
+    }
+    if (found.skills.isEmpty) {
+      _showSnack(
+          found.viaOcr
+              ? 'Không tìm thấy kỹ năng trong bản scan CV. Bạn hãy nhập tay nhé.'
+              : 'Không tìm thấy kỹ năng trong CV. Bạn hãy nhập tay nhé.',
+          isError: true);
+      return;
+    }
+    final List<String>? picked = await showModalBottomSheet<List<String>>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: AppColors.surface,
+      builder: (BuildContext ctx) =>
+          _CvSkillsSheet(found: found, existing: _draft.skills),
+    );
+    if (picked == null || !mounted) return;
+    int added = 0;
+    setState(() {
+      for (final String s in picked) {
+        if (PassportValidators.newSkill(s, _draft.skills) == null) {
+          _draft.skills.add(s.trim());
+          added++;
+        }
+      }
+    });
+    _showSnack(added > 0
+        ? 'Đã thêm $added kỹ năng từ CV. Kiểm tra lại rồi bấm Lưu.'
+        : 'Không có kỹ năng mới để thêm.');
   }
 
   void _addSkill() {
@@ -273,7 +369,8 @@ class _PassportEditViewState extends State<PassportEditView> {
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(12))),
       builder: (BuildContext ctx) => _CertificateSheet(
-          initial: index != null ? _draft.certificates[index] : null),
+          initial: index != null ? _draft.certificates[index] : null,
+          uploadProof: widget.viewModel.uploadCertificateProof),
     );
     if (result == null) return;
     setState(() {
@@ -287,6 +384,7 @@ class _PassportEditViewState extends State<PassportEditView> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.onboarding) return _buildOnboarding();
     return PopScope<bool>(
       canPop: false,
       onPopInvokedWithResult: (bool didPop, bool? result) async {
@@ -338,6 +436,85 @@ class _PassportEditViewState extends State<PassportEditView> {
     );
   }
 
+  Widget _buildOnboarding() {
+    final int total = _stepTitles.length;
+    return PopScope<bool>(
+      canPop: false,
+      onPopInvokedWithResult: (bool didPop, bool? result) {
+        if (!didPop && _step > 0) setState(() => _step--);
+      },
+      child: Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: AppBar(
+          automaticallyImplyLeading: false,
+          leading: _step > 0
+              ? IconButton(
+                  icon: const Icon(Icons.arrow_back),
+                  onPressed: () => setState(() => _step--),
+                )
+              : null,
+          title: Text('Hoàn thiện hồ sơ (${_step + 1}/$total)'),
+          actions: <Widget>[
+            TextButton(
+              key: const Key('onboarding_skip'),
+              onPressed: widget.viewModel.isSaving
+                  ? null
+                  : () => Navigator.of(context).pop(false),
+              child: const Text('Bỏ qua'),
+            ),
+          ],
+          shape: const Border(bottom: BorderSide(color: AppColors.borderLight)),
+        ),
+        body: ListenableBuilder(
+          listenable: widget.viewModel,
+          builder: (BuildContext context, Widget? child) {
+            return Column(
+              children: <Widget>[
+                LinearProgressIndicator(
+                  value: (_step + 1) / total,
+                  minHeight: 3,
+                  color: AppColors.primary,
+                  backgroundColor: AppColors.borderLight,
+                ),
+                Expanded(
+                  child: ListView(
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+                    children: <Widget>[
+                      Text(
+                        _step == 0
+                            ? 'Cho Scholink biết bạn đang học ở đâu để gợi ý học bổng và cuộc thi phù hợp.'
+                            : 'Bước này không bắt buộc, có thể để trống và nhấn Tiếp tục.',
+                        style: const TextStyle(
+                            fontSize: 13, color: AppColors.textSecondary),
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Bạn có thể bổ sung khi nộp hồ sơ cho học bổng hoặc các cuộc thi.',
+                        style: TextStyle(
+                            fontSize: 12.5,
+                            fontStyle: FontStyle.italic,
+                            color: AppColors.textMuted),
+                      ),
+                      const SizedBox(height: 16),
+                      <Widget>[
+                        _buildEducation(),
+                        _buildBasic(),
+                        _buildSkills(),
+                      ][_step],
+                    ],
+                  ),
+                ),
+                _buildSaveBar(widget.viewModel),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
   Widget _buildSaveBar(PassportViewModel vm) {
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
@@ -357,10 +534,16 @@ class _PassportEditViewState extends State<PassportEditView> {
             ],
             AuthPrimaryButton(
               key: const Key('passport_save'),
-              label: 'Lưu hồ sơ',
-              icon: Icons.save_outlined,
+              label: !widget.onboarding
+                  ? 'Lưu hồ sơ'
+                  : _step < _stepTitles.length - 1
+                      ? 'Tiếp tục'
+                      : 'Hoàn tất',
+              icon: widget.onboarding && _step < _stepTitles.length - 1
+                  ? Icons.arrow_forward
+                  : Icons.save_outlined,
               isLoading: vm.isSaving,
-              onPressed: _save,
+              onPressed: widget.onboarding ? _next : _save,
             ),
           ],
         ),
@@ -421,8 +604,9 @@ class _PassportEditViewState extends State<PassportEditView> {
     return _Section(
       title: 'Học vấn',
       icon: Icons.school_outlined,
-      subtitle:
-          'Không bắt buộc. Đã nhập thì cần đủ trường, ngành và năm bắt đầu.',
+      subtitle: widget.onboarding
+          ? 'Bắt buộc: trường, ngành, năm bắt đầu và GPA.'
+          : 'Không bắt buộc. Đã nhập thì cần đủ trường, ngành và năm bắt đầu.',
       children: <Widget>[
         SuggestField(
           key: const Key('passport_institution'),
@@ -535,6 +719,24 @@ class _PassportEditViewState extends State<PassportEditView> {
           onAdd: _addSkill,
           onChanged: () => setState(() => _errors['skill'] = null),
         ),
+        const SizedBox(height: 8),
+        if (widget.viewModel.hasCv)
+          OutlinedButton.icon(
+            key: const Key('skills_from_cv'),
+            onPressed: _readingCv ? null : _fillSkillsFromCv,
+            icon: _readingCv
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.document_scanner_outlined),
+            label: Text(_readingCv
+                ? 'Đang đọc CV (bản scan mất vài giây)...'
+                : 'Tự điền kỹ năng từ CV'),
+          )
+        else
+          const Text('Tải CV (PDF) lên Passport để tự điền kỹ năng từ CV.',
+              style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
       ],
     );
   }
@@ -855,7 +1057,10 @@ class _ListEntry extends StatelessWidget {
 class _CertificateSheet extends StatefulWidget {
   final CertificateModel? initial;
 
-  const _CertificateSheet({this.initial});
+  /// Picks and uploads the proof file: (assetId, fileName), or null when cancelled.
+  final Future<Result<(String, String), Failure>?> Function() uploadProof;
+
+  const _CertificateSheet({this.initial, required this.uploadProof});
 
   @override
   State<_CertificateSheet> createState() => _CertificateSheetState();
@@ -882,6 +1087,31 @@ class _CertificateSheetState extends State<_CertificateSheet> {
   late DateTime? _expiry = widget.initial?.expiryDate;
   String? _nameError;
   String? _dateError;
+
+  /// A certificate must come with a proof file (PDF or photo of it).
+  late String? _assetId = widget.initial?.assetId;
+  String? _proofName;
+  String? _proofError;
+  bool _uploadingProof = false;
+
+  Future<void> _attachProof() async {
+    setState(() {
+      _uploadingProof = true;
+      _proofError = null;
+    });
+    final Result<(String, String), Failure>? r = await widget.uploadProof();
+    if (!mounted) return;
+    setState(() {
+      _uploadingProof = false;
+      final (String, String)? ok = r?.dataOrNull;
+      if (ok != null) {
+        _assetId = ok.$1;
+        _proofName = ok.$2;
+      } else if (r != null) {
+        _proofError = r.errorOrNull?.message;
+      }
+    });
+  }
 
   @override
   void dispose() {
@@ -914,8 +1144,11 @@ class _CertificateSheetState extends State<_CertificateSheet> {
     setState(() {
       _nameError = PassportValidators.certificateName(_name.text);
       _dateError = PassportValidators.certificateDates(_issued, _expiry);
+      if (_assetId == null) {
+        _proofError = 'Cần tải lên tệp minh chứng (PDF hoặc ảnh chứng chỉ).';
+      }
     });
-    if (_nameError != null || _dateError != null) return;
+    if (_nameError != null || _dateError != null || _assetId == null) return;
     final String score = _score.text.trim();
     Navigator.of(context).pop(
       CertificateModel(
@@ -924,7 +1157,7 @@ class _CertificateSheetState extends State<_CertificateSheet> {
         score: score.isEmpty ? null : score,
         issuedDate: _issued!,
         expiryDate: _expiry,
-        assetId: widget.initial?.assetId,
+        assetId: _assetId,
       ),
     );
   }
@@ -1010,9 +1243,196 @@ class _CertificateSheetState extends State<_CertificateSheet> {
               Text(_dateError!,
                   style: const TextStyle(fontSize: 12, color: AppColors.error)),
             ],
+            const SizedBox(height: 14),
+            OutlinedButton.icon(
+              key: const Key('certificate_proof'),
+              onPressed: _uploadingProof ? null : _attachProof,
+              icon: _uploadingProof
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : Icon(
+                      _assetId != null
+                          ? Icons.check_circle_rounded
+                          : Icons.upload_file_rounded,
+                      color: _assetId != null ? AppColors.success : null),
+              label: Text(
+                _assetId == null
+                    ? 'Tải tệp minh chứng (bắt buộc)'
+                    : 'Đã đính kèm${_proofName != null ? ': $_proofName' : ''} · Đổi tệp',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(48),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(4)),
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.only(top: 4),
+              child: Text('PDF hoặc ảnh chụp chứng chỉ, tối đa 5 MB.',
+                  style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+            ),
+            if (_proofError != null)
+              Text(_proofError!,
+                  style: const TextStyle(fontSize: 12, color: AppColors.error)),
             const SizedBox(height: 20),
             AuthPrimaryButton(
                 label: 'Xong', icon: Icons.check_rounded, onPressed: _submit),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+
+/// Review of the skills read from the CV: untick, correct or add before they go into the form.
+class _CvSkillsSheet extends StatefulWidget {
+  final CvSkills found;
+  final List<String> existing;
+
+  const _CvSkillsSheet({required this.found, required this.existing});
+
+  @override
+  State<_CvSkillsSheet> createState() => _CvSkillsSheetState();
+}
+
+class _CvSkillsSheetState extends State<_CvSkillsSheet> {
+  late final List<TextEditingController> _names = <TextEditingController>[
+    for (final String s in widget.found.skills) TextEditingController(text: s),
+  ];
+  late final List<bool> _picked = <bool>[
+    for (final String s in widget.found.skills) !_alreadyHave(s),
+  ];
+  final TextEditingController _extra = TextEditingController();
+
+  bool _alreadyHave(String s) => widget.existing
+      .any((String e) => e.toLowerCase() == s.trim().toLowerCase());
+
+  @override
+  void dispose() {
+    for (final TextEditingController c in _names) {
+      c.dispose();
+    }
+    _extra.dispose();
+    super.dispose();
+  }
+
+  void _addExtra() {
+    final String s = _extra.text.trim();
+    if (s.isEmpty) return;
+    setState(() {
+      _names.add(TextEditingController(text: s));
+      _picked.add(true);
+      _extra.clear();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final int count = _picked.where((bool p) => p).length;
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: ConstrainedBox(
+        constraints:
+            BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  const Text('Kỹ năng tìm thấy trong CV',
+                      style:
+                          TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 4),
+                  Text(
+                    widget.found.viaOcr
+                        ? 'Đọc từ bản scan "${widget.found.cvFileName}" nên có thể sai chính tả. Bỏ chọn, sửa hoặc thêm trước khi đưa vào hồ sơ.'
+                        : 'Từ "${widget.found.cvFileName}". Bỏ chọn, sửa hoặc thêm trước khi đưa vào hồ sơ.',
+                    style: const TextStyle(
+                        fontSize: 12.5, color: AppColors.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+            Flexible(
+              child: ListView.builder(
+                shrinkWrap: true,
+                itemCount: _names.length,
+                itemBuilder: (BuildContext context, int i) {
+                  final bool have = _alreadyHave(_names[i].text);
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Row(
+                      children: <Widget>[
+                        Checkbox(
+                          key: Key('cv_skill_pick_$i'),
+                          value: _picked[i] && !have,
+                          onChanged: have
+                              ? null
+                              : (bool? v) => setState(() => _picked[i] = v ?? false),
+                        ),
+                        Expanded(
+                          child: TextField(
+                            key: Key('cv_skill_name_$i'),
+                            controller: _names[i],
+                            maxLength: PassportValidators.maxSkillLength,
+                            onChanged: (_) => setState(() {}),
+                            decoration: InputDecoration(
+                              isDense: true,
+                              counterText: '',
+                              helperText: have ? 'Đã có trong hồ sơ' : null,
+                              border: const UnderlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Xoá',
+                          icon: const Icon(Icons.close_rounded, size: 20),
+                          onPressed: () => setState(() {
+                            _names.removeAt(i).dispose();
+                            _picked.removeAt(i);
+                          }),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+              child: _AddRow(
+                controller: _extra,
+                hint: 'Thêm kỹ năng khác',
+                errorText: null,
+                onAdd: _addExtra,
+                onChanged: () {},
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+              child: AuthPrimaryButton(
+                label: 'Thêm $count kỹ năng vào hồ sơ',
+                icon: Icons.check_rounded,
+                onPressed: count == 0
+                    ? null
+                    : () => Navigator.of(context).pop(<String>[
+                          for (int i = 0; i < _names.length; i++)
+                            if (_picked[i] &&
+                                !_alreadyHave(_names[i].text) &&
+                                _names[i].text.trim().isNotEmpty)
+                              _names[i].text.trim(),
+                        ]),
+              ),
+            ),
           ],
         ),
       ),

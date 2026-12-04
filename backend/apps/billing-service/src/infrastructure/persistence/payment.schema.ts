@@ -23,7 +23,7 @@ export class PaymentOrderModel {
   @Prop({ required: true })
   provider: string;
 
-  @Prop({ index: true, sparse: true })
+  @Prop({ index: true, sparse: true, unique: true })
   orderCode?: number;
 
   @Prop()

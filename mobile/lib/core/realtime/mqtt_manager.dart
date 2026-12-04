@@ -120,9 +120,13 @@ class MqttManagerImpl implements MqttManager {
         debugPrint('[MQTT] Connected successfully to $_server:$_port');
         _statusController.add(true);
 
-        // Subscribe to user private notification & chat topics
+        // Subscribe to user private notification & chat topics, plus any room topic a screen
+        // asked for while the connection was still opening (subscribe() only queued it).
         subscribe('users/$userId/notifications');
         subscribe('users/$userId/chat');
+        for (final String topic in _subscribedTopics) {
+          client.subscribe(topic, MqttQos.atLeastOnce);
+        }
 
         // Listen for incoming messages
         client.updates

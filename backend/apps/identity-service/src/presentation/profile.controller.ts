@@ -65,6 +65,11 @@ export class ProfileController {
     };
   }
 
+  @GrpcMethod('IdentityGrpcService', 'SuggestSkillsFromCv')
+  async suggestSkillsFromCv(data: { studentId: string }) {
+    return this.mediaUseCase.suggestSkillsFromCv(data.studentId);
+  }
+
   @GrpcMethod('IdentityGrpcService', 'CreateConsent')
   async createConsent(data: CreateConsentDto & { studentId: string }) {
     const { studentId, ...dto } = data;

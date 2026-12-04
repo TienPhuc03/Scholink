@@ -24,6 +24,7 @@ service IdentityGrpcService {
   rpc GetProfileView (GetProfileViewRequest) returns (ProfileViewResponse);
   rpc GetProfileViews (GetProfileViewsRequest) returns (ProfileViewsResponse);
   rpc SuggestProfileValues (SuggestProfileValuesRequest) returns (SuggestProfileValuesResponse);
+  rpc SuggestSkillsFromCv (GetMyPassportRequest) returns (CvSkillsResponse);
   rpc CreateConsent (CreateConsentRequest) returns (ConsentResponse);
   rpc CreateUploadUrl (CreateUploadUrlRequest) returns (CreateUploadUrlResponse);
   rpc CompleteUpload (CompleteUploadRequest) returns (MediaAssetResponse);
@@ -182,6 +183,7 @@ message MediaAssetResponse {
   string status = 9;
   int32 version = 10;
   string downloadUrl = 11;
+  string viewUrl = 12; // inline (opens in the viewer), same lifetime as downloadUrl
 }
 
 message GetMyPassportRequest {
@@ -309,6 +311,13 @@ message ProfileSuggestionMessage {
 
 message SuggestProfileValuesResponse {
   repeated ProfileSuggestionMessage suggestions = 1;
+}
+
+// Skills read from the student's Passport CV; source: TEXT (text layer) | OCR (scanned CV).
+message CvSkillsResponse {
+  repeated string skills = 1;
+  string source = 2;
+  string cvFileName = 3;
 }
 
 message PassportResponse {

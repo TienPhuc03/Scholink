@@ -312,6 +312,11 @@ class PassportModel {
 
   bool get isHighQualityProfile => completionScore >= 80;
 
+  /// Onboarding after login until the name and the education block (with GPA) are filled in;
+  /// bio and skills are optional.
+  bool get needsOnboarding =>
+      fullName.trim().isEmpty || education == null || education!.gpa == null;
+
   FieldVisibility visibilityOf(String field) =>
       fieldPrivacy[field] ??
       privacyFields
@@ -538,3 +543,24 @@ class ProfileView {
 /// Backward compatibility aliases
 typedef PassportEntity = PassportModel;
 typedef EducationEntity = EducationModel;
+
+
+/// Skills the server read from the Passport CV (`GET /profiles/me/cv-skills`), to review
+/// before they go into the form. [viaOcr]: read from a scan, so typos are likely.
+class CvSkills {
+  final List<String> skills;
+  final bool viaOcr;
+  final String cvFileName;
+
+  const CvSkills(
+      {required this.skills, required this.viaOcr, required this.cvFileName});
+
+  factory CvSkills.fromJson(Map<String, dynamic> json) => CvSkills(
+        skills: (json['skills'] is List ? json['skills'] as List<dynamic> : <dynamic>[])
+            .map((dynamic s) => s.toString().trim())
+            .where((String s) => s.isNotEmpty)
+            .toList(),
+        viaOcr: json['source'] == 'OCR',
+        cvFileName: (json['cvFileName'] ?? '').toString(),
+      );
+}

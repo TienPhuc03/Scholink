@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'core/constants/app_colors.dart';
 import 'core/constants/app_routes.dart';
 import 'core/database/room_database.dart';
@@ -53,7 +55,9 @@ import 'features/opportunity/opportunity_list_view.dart';
 import 'features/opportunity/opportunity_model.dart';
 import 'features/opportunity/opportunity_repository.dart';
 import 'features/opportunity/opportunity_viewmodel.dart';
+import 'core/services/user_avatar_service.dart';
 import 'features/passport/passport_edit_view.dart';
+import 'features/passport/passport_model.dart';
 import 'features/passport/passport_repository.dart';
 import 'features/passport/passport_view.dart';
 import 'features/passport/passport_viewmodel.dart';
@@ -119,6 +123,7 @@ class _ScholinkAppState extends State<ScholinkApp> {
   void _closeAccountScreensAndData() {
     _nav.popUntil((Route<dynamic> r) => r.isFirst);
     _resetTabViewModels();
+    UserAvatarService.instance.clear();
     // F29: the next account on this device must not receive this account's pushes.
     if (sl.isRegistered<PushListener>()) unawaited(sl<PushListener>().stop());
     if (sl.isRegistered<FcmService>()) unawaited(sl<FcmService>().unregister());
@@ -146,6 +151,7 @@ class _ScholinkAppState extends State<ScholinkApp> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         unawaited(_startPush());
         unawaited(_openLaunchTarget());
+        unawaited(_ensurePassportComplete());
       });
     }
   }
@@ -172,6 +178,14 @@ class _ScholinkAppState extends State<ScholinkApp> {
     }
     // FCM reaches this device even when the app is closed (MQTT only while it runs).
     if (sl.isRegistered<FcmService>()) unawaited(sl<FcmService>().register());
+    // iOS has no FCM here: ask for the notification permission (dialog shows once per
+    // install) so MQTT pushes can be shown as system notifications.
+    if (defaultTargetPlatform == TargetPlatform.iOS &&
+        sl.isRegistered<NotificationPermission>()) {
+      unawaited(sl<NotificationPermission>()
+          .request()
+          .then<void>((_) {}, onError: (Object _) {}));
+    }
     await sl<PushListener>().start(
       userId,
       onReceived: () {
@@ -229,6 +243,8 @@ class _ScholinkAppState extends State<ScholinkApp> {
   void _onLoginSuccess() {
     _nav.popUntil((Route<dynamic> r) => r.isFirst);
     _resetTabViewModels();
+    // The Passport load sets this account's avatar; never show the previous one meanwhile.
+    UserAvatarService.instance.clear();
     final OpportunityModel? resumeApply = _pendingApply;
     final OpportunityModel? resumeBookmark = _pendingBookmark;
     setState(() {
@@ -245,14 +261,43 @@ class _ScholinkAppState extends State<ScholinkApp> {
     if (resumeBookmark != null) {
       unawaited(_completePendingBookmark(resumeBookmark));
     }
-    if (resumeApply != null) {
-      // Wait for the main shell to replace the login screen before pushing on top of it.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        _openOpportunityDetail(resumeApply);
-        _startApply(resumeApply);
-      });
+    // Wait for the main shell to replace the login screen before pushing on top of it.
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await _ensurePassportComplete();
+      if (!mounted || resumeApply == null || !_isAuthenticated) return;
+      _openOpportunityDetail(resumeApply);
+      _startApply(resumeApply);
+    });
+  }
+
+  /// A new account has an empty Passport: ask for name, education and skills before anything
+  /// else, instead of showing placeholder data. A failed load is skipped (retried next launch).
+  Future<void> _ensurePassportComplete() async {
+    if (!_isAuthenticated || _isGuest) return;
+    // Loaded even when onboarding was skipped: it also sets the header avatar on a cold start.
+    final PassportViewModel passportVm = _tabs.passport;
+    if (passportVm.passport == null) await passportVm.loadPassport();
+    final String skipKey =
+        'onboarding_skipped_${await sl<SecureStorageHelper>().getUserId() ?? ''}';
+    SharedPreferences? prefs;
+    try {
+      prefs = await SharedPreferences.getInstance();
+    } catch (_) {} // no plugin (tests): just don't remember the skip
+    if (prefs?.getBool(skipKey) ?? false) return;
+    final PassportModel? p = passportVm.passport;
+    if (!mounted || !_isAuthenticated || p == null || !p.needsOnboarding) {
+      return;
     }
+    final bool? saved = await _nav.push<bool>(
+      MaterialPageRoute<bool>(
+        settings: const RouteSettings(name: AppRoutes.passportEdit),
+        fullscreenDialog: true,
+        builder: (_) =>
+            PassportEditView(viewModel: passportVm, onboarding: true),
+      ),
+    );
+    // "Bỏ qua" is remembered per account; the apply flow still asks for what is missing.
+    if (saved != true) await prefs?.setBool(skipKey, true);
   }
 
   void _onEnterGuestMode() {
@@ -822,6 +867,8 @@ class _ScholinkAppState extends State<ScholinkApp> {
               onOpenTeamSubmission: (TeamModel team, String competitionTitle) =>
                   _openTeamSubmission(
                       teamId: team.id, competitionTitle: competitionTitle),
+              onOpenMemberProfile: (String teamId, String studentId) =>
+                  _openTeammateProfile(teamId: teamId, studentId: studentId),
             ),
           if (_isGuest)
             const SizedBox.shrink()

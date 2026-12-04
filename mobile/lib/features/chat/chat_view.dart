@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:pdfx/pdfx.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/widgets/app_animations.dart';
 import '../../core/widgets/skeleton_loader.dart';
@@ -9,6 +11,7 @@ import '../../core/widgets/user_avatar_view.dart';
 import 'chat_model.dart';
 import 'chat_viewmodel.dart';
 import 'video_call_view.dart';
+import '../../core/utils/text_search.dart';
 
 class ChatView extends StatefulWidget {
   final ChatViewModel viewModel;
@@ -164,6 +167,90 @@ class _ChatViewState extends State<ChatView> {
     }
   }
 
+  /// PDFs travel like images: `[file:<url-encoded name>]<base64>[/file]` in the message content.
+  Future<void> _pickAndSendPdf() async {
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    try {
+      final FilePickerResult? result = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: <String>['pdf'],
+        withData: true,
+      );
+      final PlatformFile? file = result?.files.firstOrNull;
+      final Uint8List? bytes = file?.bytes;
+      if (file == null || bytes == null || bytes.isEmpty) return;
+      // Base64 grows the file by a third; the server takes at most 10MB of content.
+      if (bytes.length > 5 * 1024 * 1024) {
+        messenger.showSnackBar(const SnackBar(
+          content: Text('Tệp PDF vượt quá 5MB. Vui lòng chọn tệp nhỏ hơn.'),
+          backgroundColor: AppColors.error,
+        ));
+        return;
+      }
+      if (bytes.length < 4 || latin1.decode(bytes.sublist(0, 4)) != '%PDF') {
+        messenger.showSnackBar(const SnackBar(
+          content: Text('Tệp đã chọn không phải PDF hợp lệ.'),
+          backgroundColor: AppColors.error,
+        ));
+        return;
+      }
+      await widget.viewModel.sendMessage(
+          '[file:${Uri.encodeComponent(file.name)}]${base64Encode(bytes)}[/file]');
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(
+        content: Text('Không thể gửi tệp PDF: $e'),
+        backgroundColor: AppColors.error,
+      ));
+    }
+  }
+
+  bool _isFileMessage(String content) =>
+      content.startsWith('[file:') && content.endsWith('[/file]');
+
+  /// File name and bytes of a `[file:...]` message, or null when it is malformed.
+  (String, Uint8List)? _parseFile(String content) {
+    try {
+      final int close = content.indexOf(']');
+      final String name = Uri.decodeComponent(content.substring(6, close));
+      return (name, base64Decode(content.substring(close + 1, content.length - 7)));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Widget _buildFileWidget(String content, {required bool outgoing}) {
+    final (String, Uint8List)? file = _parseFile(content);
+    final Color fg = outgoing ? Colors.white : const Color(0xFF0F172A);
+    if (file == null) {
+      return Text('[Tệp đính kèm]', style: TextStyle(color: fg, fontStyle: FontStyle.italic));
+    }
+    final (String name, Uint8List bytes) = file;
+    return InkWell(
+      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+          builder: (_) => _ChatPdfViewer(name: name, bytes: bytes))),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(Icons.picture_as_pdf_rounded, color: outgoing ? Colors.white : AppColors.error, size: 30),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: fg, fontWeight: FontWeight.w600, fontSize: 13.5)),
+                Text('${(bytes.length / 1024).ceil()} KB · Nhấn để xem',
+                    style: TextStyle(color: fg.withValues(alpha: 0.75), fontSize: 11.5)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   bool _isImageMessage(String content) {
     return content.startsWith('[image]') && content.endsWith('[/image]');
   }
@@ -273,14 +360,10 @@ class _ChatViewState extends State<ChatView> {
                         color: Colors.white, size: 20),
                   ),
                   title: const Text('Tài liệu PDF / Báo cáo đề tài'),
-                  subtitle: const Text('Dung lượng tối đa 10MB'),
+                  subtitle: const Text('Dung lượng tối đa 5MB'),
                   onTap: () {
                     Navigator.pop(ctx);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                          content:
-                              Text('Tính năng đính kèm tệp PDF đã sẵn sàng!')),
-                    );
+                    _pickAndSendPdf();
                   },
                 ),
               ],
@@ -386,58 +469,38 @@ class _ChatViewState extends State<ChatView> {
                 }
 
                 if (widget.viewModel.hasError && widget.viewModel.rooms.isEmpty) {
-                  return ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                    children: <Widget>[
-                      _buildChatRoomCard(
-                        ChatRoomModel(
-                          id: 'demo-bk-ai',
-                          type: ChatRoomType.team,
-                          name: 'BK AI Innovators Team',
-                          participants: const <String>[
-                            'me',
-                            'thanh-vien-1',
-                            'thanh-vien-2',
-                            'thanh-vien-3'
-                          ],
-                          lastMessageSnippet:
-                              'Chào các bạn! Chúng ta cùng chuẩn bị tài liệu...',
-                          lastMessageAt: DateTime(2026, 11, 21, 7, 54),
-                          unreadCount: 1,
-                        ),
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(32),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Text(
+                            widget.viewModel.errorMessage ??
+                                'Không tải được danh sách phòng chat.',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: Color(0xFF64748B)),
+                          ),
+                          const SizedBox(height: 12),
+                          OutlinedButton(
+                            onPressed: widget.viewModel.loadRooms,
+                            child: const Text('Thử lại'),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   );
                 }
 
-                final String query = _searchController.text.trim().toLowerCase();
-                final List<ChatRoomModel> allRooms =
-                    widget.viewModel.rooms.isNotEmpty
-                        ? widget.viewModel.rooms
-                        : <ChatRoomModel>[
-                            ChatRoomModel(
-                              id: 'demo-bk-ai',
-                              type: ChatRoomType.team,
-                              name: 'BK AI Innovators Team',
-                              participants: const <String>[
-                                'me',
-                                'thanh-vien-1',
-                                'thanh-vien-2',
-                                'thanh-vien-3'
-                              ],
-                              lastMessageSnippet:
-                                  'Chào các bạn! Chúng ta cùng chuẩn bị tài liệu...',
-                              lastMessageAt: DateTime(2026, 11, 21, 7, 54),
-                              unreadCount: 1,
-                            ),
-                          ];
+                final String query = _searchController.text.trim();
+                final List<ChatRoomModel> allRooms = widget.viewModel.rooms;
 
                 final List<ChatRoomModel> rooms = allRooms.where((ChatRoomModel r) {
                   if (_selectedFilter == 'UNREAD' && r.unreadCount == 0) return false;
                   if (query.isNotEmpty) {
-                    final bool matchTitle = r.title.toLowerCase().contains(query);
+                    final bool matchTitle = matchesSearch(r.title, query);
                     final bool matchSnippet =
-                        (r.lastMessageSnippet ?? '').toLowerCase().contains(query);
+                        matchesSearch(r.lastMessageSnippet ?? '', query);
                     if (!matchTitle && !matchSnippet) return false;
                   }
                   return true;
@@ -666,7 +729,9 @@ class _ChatViewState extends State<ChatView> {
                                   (rawSnippet.startsWith('[image]') ||
                                           rawSnippet.startsWith('data:image'))
                                       ? '📷 [Hình ảnh]'
-                                      : rawSnippet;
+                                      : rawSnippet.startsWith('[file:')
+                                          ? '📎 [Tệp PDF]'
+                                          : rawSnippet;
                               return Text(
                                 displaySnippet,
                                 maxLines: 1,
@@ -808,13 +873,13 @@ class _ChatViewState extends State<ChatView> {
                     ),
                   ),
                   const SizedBox(height: 2),
-                  const Row(
+                  Row(
                     children: <Widget>[
-                      Icon(Icons.groups_rounded, size: 14, color: Color(0xFF64748B)),
-                      SizedBox(width: 4),
+                      const Icon(Icons.groups_rounded, size: 14, color: Color(0xFF64748B)),
+                      const SizedBox(width: 4),
                       Text(
-                        '4 thành viên',
-                        style: TextStyle(
+                        '${room.participants.length} thành viên',
+                        style: const TextStyle(
                           fontSize: 12,
                           color: Color(0xFF64748B),
                         ),
@@ -932,24 +997,15 @@ class _ChatViewState extends State<ChatView> {
                   ),
                 ),
 
-                // Pre-populated messages if empty (matching Image 1)
-                if (messages.isEmpty) ...<Widget>[
-                  _buildIncomingBubble(
-                    'Chào mừng các thành viên đã tham gia đội BK AI Innovators!',
-                    '07:54',
+                if (messages.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 24),
+                    child: Text(
+                      'Chưa có tin nhắn. Hãy gửi lời chào đầu tiên!',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
+                    ),
                   ),
-                  const SizedBox(height: 12),
-                  _buildIncomingBubble(
-                    'Chào các bạn! Chúng ta cùng chuẩn bị tài liệu nộp đề xuất dự án nhé.',
-                    '07:54',
-                  ),
-                  const SizedBox(height: 12),
-                  _buildOutgoingBubble(
-                    'XXin cho',
-                    '17:32',
-                    true,
-                  ),
-                ],
 
                 // Dynamic messages from ViewModel
                 for (final ChatMessageModel msg in messages) ...<Widget>[
@@ -973,119 +1029,6 @@ class _ChatViewState extends State<ChatView> {
   // =========================================================================
   // 3. MESSAGE BUBBLE BUILDERS (1:1 VỚI HÌNH 1)
   // =========================================================================
-  Widget _buildIncomingBubble(String text, String time) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        // Avatar BT with light lavender background
-        const CircleAvatar(
-          radius: 15,
-          backgroundColor: Color(0xFFF3E8FF),
-          child: Text(
-            'BT',
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.bold,
-              color: Color(0xFF6D28D9),
-            ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        // Bubble
-        Flexible(
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF8FAFC),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFFF1F5F9)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  text,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    color: Color(0xFF0F172A),
-                    height: 1.4,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Align(
-                  alignment: Alignment.bottomRight,
-                  child: Text(
-                    time,
-                    style: const TextStyle(
-                      fontSize: 10.5,
-                      color: Color(0xFF94A3B8),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(width: 40),
-      ],
-    );
-  }
-
-  Widget _buildOutgoingBubble(String text, String time, bool isDoubleCheck) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.end,
-      children: <Widget>[
-        const SizedBox(width: 40),
-        Flexible(
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(16, 12, 14, 10),
-            decoration: const BoxDecoration(
-              color: Color(0xFF4338CA),
-              borderRadius: BorderRadius.only(
-                topLeft: Radius.circular(16),
-                topRight: Radius.circular(16),
-                bottomLeft: Radius.circular(16),
-                bottomRight: Radius.circular(4),
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: <Widget>[
-                Text(
-                  text,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    color: Colors.white,
-                    height: 1.35,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Text(
-                      time,
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        color: Colors.white.withValues(alpha: 0.75),
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    const Icon(
-                      Icons.done_all_rounded,
-                      size: 14,
-                      color: Colors.white70,
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
   void _startDirectCall(
       BuildContext context, ChatRoomModel room, CallType type) {
     Navigator.push(
@@ -1339,24 +1282,32 @@ class _ChatViewState extends State<ChatView> {
     );
   }
 
+  /// Avatar of the sender: their photo, else the initials of their name (never of the id).
+  Widget _senderAvatar(ChatMessageModel msg, ChatRoomModel room) {
+    final String? url = room.members[msg.senderId]?.avatarUrl;
+    return CircleAvatar(
+      radius: 15,
+      backgroundColor: const Color(0xFFF3E8FF),
+      foregroundImage: url != null ? NetworkImage(url) : null,
+      onForegroundImageError: url != null ? (Object _, StackTrace? __) {} : null,
+      child: Text(
+        _getInitials(room.nameOf(msg.senderId) ?? 'Thành viên'),
+        style: const TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.bold,
+          color: Color(0xFF6D28D9),
+        ),
+      ),
+    );
+  }
+
   Widget _buildDynamicIncomingBubble(
       ChatMessageModel msg, ChatRoomModel room) {
     if (_isCallMessage(msg.content)) {
       return Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          CircleAvatar(
-            radius: 15,
-            backgroundColor: const Color(0xFFF3E8FF),
-            child: Text(
-              _getInitials(msg.senderId),
-              style: const TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF6D28D9),
-              ),
-            ),
-          ),
+          _senderAvatar(msg, room),
           const SizedBox(width: 10),
           _buildCallCard(msg, false, room),
         ],
@@ -1368,18 +1319,7 @@ class _ChatViewState extends State<ChatView> {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        CircleAvatar(
-          radius: 15,
-          backgroundColor: const Color(0xFFF3E8FF),
-          child: Text(
-            _getInitials(msg.senderId),
-            style: const TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.bold,
-              color: Color(0xFF6D28D9),
-            ),
-          ),
-        ),
+        _senderAvatar(msg, room),
         const SizedBox(width: 10),
         Flexible(
           child: Container(
@@ -1392,8 +1332,22 @@ class _ChatViewState extends State<ChatView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
+                // In a team room several people write: say who.
+                if (room.isTeamRoom) ...<Widget>[
+                  Text(
+                    room.nameOf(msg.senderId) ?? 'Thành viên',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: _getAvatarColor(msg.senderId),
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                ],
                 if (_isImageMessage(msg.content))
                   _buildImageWidget(msg.content)
+                else if (_isFileMessage(msg.content))
+                  _buildFileWidget(msg.content, outgoing: false)
                 else
                   Text(
                     msg.content,
@@ -1463,6 +1417,8 @@ class _ChatViewState extends State<ChatView> {
               children: <Widget>[
                 if (_isImageMessage(msg.content))
                   _buildImageWidget(msg.content)
+                else if (_isFileMessage(msg.content))
+                  _buildFileWidget(msg.content, outgoing: true)
                 else
                   Text(
                     msg.content,
@@ -1496,6 +1452,15 @@ class _ChatViewState extends State<ChatView> {
                       const Icon(Icons.error_outline_rounded, size: 14, color: Colors.amber),
                   ],
                 ),
+                // Without the reason a red bubble looks like a network problem.
+                if (msg.isFailed && (msg.errorMessage ?? '').isNotEmpty) ...<Widget>[
+                  const SizedBox(height: 4),
+                  Text(
+                    msg.errorMessage!,
+                    style: TextStyle(
+                        fontSize: 11, color: Colors.white.withValues(alpha: 0.9)),
+                  ),
+                ],
               ],
             ),
           ),
@@ -1638,6 +1603,62 @@ class _ChatViewState extends State<ChatView> {
           ],
         ),
       ),
+    );
+  }
+}
+
+
+/// Full-screen PDF from a chat message, with a button to save a copy on the device.
+class _ChatPdfViewer extends StatefulWidget {
+  final String name;
+  final Uint8List bytes;
+
+  const _ChatPdfViewer({required this.name, required this.bytes});
+
+  @override
+  State<_ChatPdfViewer> createState() => _ChatPdfViewerState();
+}
+
+class _ChatPdfViewerState extends State<_ChatPdfViewer> {
+  late final PdfControllerPinch _controller =
+      PdfControllerPinch(document: PdfDocument.openData(widget.bytes));
+  bool _failed = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    try {
+      final String? path = await FilePicker.saveFile(
+          fileName: widget.name, bytes: widget.bytes, type: FileType.custom, allowedExtensions: <String>['pdf']);
+      if (path != null) {
+        messenger.showSnackBar(const SnackBar(content: Text('Đã lưu tệp PDF.')));
+      }
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('Không lưu được tệp: $e')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+        actions: <Widget>[
+          IconButton(
+              tooltip: 'Tải về', icon: const Icon(Icons.download_rounded), onPressed: _save),
+        ],
+      ),
+      body: _failed
+          ? const Center(child: Text('Không mở được tệp PDF này.'))
+          : PdfViewPinch(
+              controller: _controller,
+              onDocumentError: (Object _) => setState(() => _failed = true),
+            ),
     );
   }
 }

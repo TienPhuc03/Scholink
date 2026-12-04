@@ -10,9 +10,15 @@ import {
 import { IPassportRepository, PASSPORT_REPOSITORY } from '../../domain/ports/passport.repository.port';
 import { MediaAsset } from '../../domain/media-asset.entity';
 import { ObjectStorageService } from '../../infrastructure/storage/object-storage.service';
+import { CvTextReader } from '../../infrastructure/storage/cv-text-reader';
+import { findSkillsInText } from '../../domain/cv-skills';
 
 const UPLOAD_URL_TTL_SECONDS = 900; // 15 phút theo SRS FR-PROF-04
 const DOWNLOAD_URL_TTL_SECONDS = 300;
+// Avatars are shown on every screen for a whole session and are not a sensitive document.
+const AVATAR_URL_TTL_SECONDS = 24 * 3600;
+const linkTtl = (asset: MediaAsset) =>
+  asset.category === 'AVATAR' ? AVATAR_URL_TTL_SECONDS : DOWNLOAD_URL_TTL_SECONDS;
 // Largest category limit (PITCH_VIDEO 20MB) plus one byte, so an oversized upload is still detected.
 const MAX_SCAN_BYTES = 20 * 1024 * 1024 + 1;
 
@@ -22,7 +28,41 @@ export class MediaUseCase {
     @Inject(PASSPORT_REPOSITORY) private readonly passportRepo: IPassportRepository,
     private readonly cryptoService: CryptoService,
     @Optional() private readonly storage?: ObjectStorageService,
+    @Optional() private readonly cvReader?: CvTextReader,
   ) {}
+
+  /**
+   * Skills read from my Passport CV (text layer, or OCR of a scan) for the edit form to prefill.
+   * Nothing is saved: the student reviews, edits or removes them first.
+   */
+  async suggestSkillsFromCv(studentId: string) {
+    const passport = await this.passportRepo.findByStudentId(studentId);
+    const assetId = passport?.props.cvAssetId?.trim();
+    if (!assetId) {
+      throw new DomainException(ErrorCode.VALIDATION_ERROR, 'Bạn chưa tải CV (PDF) lên Passport', 400);
+    }
+    const asset = await this.passportRepo.findMediaAssetById(assetId);
+    if (!asset) throw DomainException.notFound('MediaAsset');
+    asset.assertUsableBy(studentId);
+    if (!this.storage?.enabled || !this.cvReader) {
+      throw new DomainException(ErrorCode.UPSTREAM_UNAVAILABLE, 'Máy chủ chưa bật kho lưu trữ tệp nên chưa đọc được CV', 503);
+    }
+    const stored = await this.storage.read(asset.objectKey, MAX_SCAN_BYTES);
+    if (!stored) {
+      throw DomainException.conflict(ErrorCode.ASSET_NOT_AVAILABLE, 'CV chưa có trên kho lưu trữ, hãy tải CV lên lại');
+    }
+    let read: { text: string; viaOcr: boolean };
+    try {
+      read = await this.cvReader.read(stored.bytes);
+    } catch {
+      throw new DomainException(ErrorCode.VALIDATION_ERROR, 'Không đọc được nội dung tệp CV (PDF lỗi hoặc có mật khẩu)', 422);
+    }
+    return Object.freeze({
+      skills: findSkillsInText(read.text),
+      source: read.viaOcr ? 'OCR' : 'TEXT',
+      cvFileName: asset.fileName,
+    });
+  }
 
   /**
    * Bước 1 (FR-PROF-04): Kiểm tra MIME type và dung lượng tối đa tại biên,
@@ -138,13 +178,14 @@ export class MediaUseCase {
       throw DomainException.forbidden('Bạn không có quyền truy cập tệp minh chứng của người khác');
     }
 
+    // Short-lived links for the owner only; empty until the file passed the scan.
+    const ready = this.storage?.enabled && asset.status === 'READY';
+    const link = (inline: boolean) =>
+      ready ? this.storage.presignDownload(asset.objectKey, linkTtl(asset), asset.fileName, inline) : '';
     return Object.freeze({
       ...this.toResponse(asset),
-      // Short-lived link for the owner only; empty until the file passed the scan.
-      downloadUrl:
-        this.storage?.enabled && asset.status === 'READY'
-          ? this.storage.presignDownload(asset.objectKey, DOWNLOAD_URL_TTL_SECONDS, asset.fileName)
-          : '',
+      downloadUrl: link(false),
+      viewUrl: link(true),
     });
   }
 
@@ -160,7 +201,7 @@ export class MediaUseCase {
     // A file "uploaded" while storage was simulated has no bytes in the bucket: no link to a 404.
     const stored = Boolean(this.storage?.enabled) && (await this.storage.exists(asset.objectKey));
     const link = (inline: boolean) =>
-      stored ? this.storage.presignDownload(asset.objectKey, DOWNLOAD_URL_TTL_SECONDS, asset.fileName, inline) : '';
+      stored ? this.storage.presignDownload(asset.objectKey, linkTtl(asset), asset.fileName, inline) : '';
     return Object.freeze({
       assetId: asset.id,
       fileName: asset.fileName,

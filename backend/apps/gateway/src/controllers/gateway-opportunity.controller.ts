@@ -14,7 +14,7 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { ClientGrpc } from '@nestjs/microservices';
-import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiQuery } from '@nestjs/swagger';
 import { firstValueFrom } from 'rxjs';
 import {
   ZodValidationPipe,
@@ -83,6 +83,19 @@ export class GatewayOpportunityController implements OnModuleInit {
   @Public()
   @Get()
   @ApiOperation({ summary: 'Danh sách học bổng & cuộc thi (Hỗ trợ Chế độ Khách FR-AUTH-01)' })
+  @ApiQuery({ name: 'type', required: false, enum: ['SCHOLARSHIP', 'COMPETITION'] })
+  @ApiQuery({ name: 'keyword', required: false, type: String, description: 'Ví dụ: hackathon' })
+  @ApiQuery({ name: 'fundingLevel', required: false, enum: ['FULL', 'PARTIAL', 'OTHER', 'FREE_ENTRY'] })
+  @ApiQuery({ name: 'applyMode', required: false, enum: ['IN_APP', 'EXTERNAL'] })
+  @ApiQuery({ name: 'includeClosed', required: false, type: Boolean })
+  @ApiQuery({ name: 'minGpa', required: false, type: Number })
+  @ApiQuery({ name: 'requiredIelts', required: false, type: Number })
+  @ApiQuery({ name: 'isPromoted', required: false, type: Boolean })
+  @ApiQuery({ name: 'sortBy', required: false, enum: ['registerDeadline', 'createdAt', 'isPromoted'] })
+  @ApiQuery({ name: 'sortOrder', required: false, enum: ['asc', 'desc'] })
+  @ApiQuery({ name: 'limit', required: false, type: Number, example: 10 })
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  @ApiQuery({ name: 'cursor', required: false, type: String, description: 'Dùng nextCursor từ trang trước.' })
   @ApiResponse({ status: 200, description: 'Danh sách cơ hội đã công bố' })
   async list(
     @Query(new ZodValidationPipe(QueryOpportunityDtoSchema)) query: QueryOpportunityDto,
@@ -102,6 +115,30 @@ export class GatewayOpportunityController implements OnModuleInit {
   @ApiResponse({ status: 200, description: 'Danh sách cơ hội của đơn vị' })
   async listMyOpportunities(@Headers('authorization') auth: string) {
     return forwardOpportunity('/api/v1/opportunities/organizer/my-opportunities', {
+      headers: { Authorization: auth },
+    });
+  }
+
+  // ============ Sinh viên đề xuất cuộc thi chưa có trong app (admin duyệt) ============
+
+  @Post('suggestions')
+  @ApiBearerAuth()
+  @Roles('STUDENT')
+  @ApiOperation({ summary: 'Đề xuất cuộc thi bằng đường dẫn; vào hàng chờ admin duyệt' })
+  async suggestCompetition(@Headers('authorization') auth: string, @Body() body: unknown) {
+    return forwardOpportunity('/api/v1/opportunities/suggestions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: auth },
+      body: JSON.stringify(body ?? {}),
+    });
+  }
+
+  @Get('suggestions/me')
+  @ApiBearerAuth()
+  @Roles('STUDENT')
+  @ApiOperation({ summary: 'Các cuộc thi tôi đã đề xuất và kết quả duyệt' })
+  async mySuggestions(@Headers('authorization') auth: string) {
+    return forwardOpportunity('/api/v1/opportunities/suggestions/me', {
       headers: { Authorization: auth },
     });
   }

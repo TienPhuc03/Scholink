@@ -22,6 +22,11 @@ class ChatRoomModel {
   final int lastReadSeq;
   final int unreadCount;
 
+  /// Name and avatar of each participant by studentId (from the rooms list).
+  final Map<String, ({String? name, String? avatarUrl})> members;
+
+  String? nameOf(String studentId) => members[studentId]?.name;
+
   const ChatRoomModel({
     required this.id,
     required this.type,
@@ -33,6 +38,7 @@ class ChatRoomModel {
     this.lastSeq = 0,
     this.lastReadSeq = 0,
     this.unreadCount = 0,
+    this.members = const <String, ({String? name, String? avatarUrl})>{},
   });
 
   bool get isTeamRoom => type == ChatRoomType.team;
@@ -89,6 +95,7 @@ class ChatRoomModel {
       lastSeq: lastSeq ?? this.lastSeq,
       lastReadSeq: lastReadSeq ?? this.lastReadSeq,
       unreadCount: unreadCount ?? this.unreadCount,
+      members: members,
     );
   }
 
@@ -105,6 +112,19 @@ class ChatRoomModel {
         : <String>[];
 
     final String? roomName = (json['name'] ?? json['title']) as String?;
+    String? nonEmpty(dynamic v) =>
+        (v is String && v.trim().isNotEmpty) ? v.trim() : null;
+    final Map<String, ({String? name, String? avatarUrl})> members =
+        <String, ({String? name, String? avatarUrl})>{
+      for (final Map<String, dynamic> m
+          in (json['members'] is List ? json['members'] as List<dynamic> : <dynamic>[])
+              .whereType<Map<String, dynamic>>())
+        if (nonEmpty(m['studentId']) != null)
+          m['studentId'] as String: (
+            name: nonEmpty(m['fullName']),
+            avatarUrl: nonEmpty(m['avatarUrl'])
+          ),
+    };
 
     return ChatRoomModel(
       id: (json['id'] ?? '') as String,
@@ -119,6 +139,7 @@ class ChatRoomModel {
       lastSeq: (json['lastSeq'] ?? 0) as int,
       lastReadSeq: (json['lastReadSeq'] ?? 0) as int,
       unreadCount: (json['unreadCount'] ?? 0) as int,
+      members: members,
     );
   }
 
