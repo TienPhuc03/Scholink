@@ -23,7 +23,7 @@ export class PaymentOrderModel {
   @Prop({ required: true })
   provider: string;
 
-  @Prop({ index: true, sparse: true })
+  @Prop({ index: true, sparse: true, unique: true })
   orderCode?: number;
 
   @Prop()
@@ -51,7 +51,13 @@ export class PaymentOrderModel {
 }
 
 export const PaymentOrderSchema = SchemaFactory.createForClass(PaymentOrderModel);
-PaymentOrderSchema.index({ provider: 1, merchantOrderId: 1 }, { unique: true, sparse: true });
+PaymentOrderSchema.index(
+  { provider: 1, merchantOrderId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { merchantOrderId: { $type: 'string' } },
+  },
+);
 
 /**
  * Mục 12 & 27 SRS: Collection ledger_entries (bút toán kép DEBIT / CREDIT)

@@ -154,6 +154,19 @@ export class PassportUseCase {
     }
 
     const { certificates, expectedVersion: _ignoredExpectedVersion, phone, ...rest } = dto;
+
+    // A certificate needs a proof file. Ones saved before this rule stay until they are edited.
+    const certKey = (c: { type?: string; name?: string; issuedDate?: string | Date }) =>
+      `${c.type}|${c.name}|${new Date(c.issuedDate).getTime()}`;
+    const stored = new Set((currentPassport.props.certificates ?? []).map(certKey));
+    const withoutProof = (certificates ?? []).find((c) => !c.assetId?.trim() && !stored.has(certKey(c)));
+    if (withoutProof) {
+      throw new DomainException(
+        ErrorCode.VALIDATION_ERROR,
+        `Chứng chỉ "${withoutProof.name}" cần tệp minh chứng (PDF hoặc ảnh)`,
+        400,
+      );
+    }
     const changes: Partial<PassportProps> = certificates
       ? { ...rest, certificates: certificates.map(toSelfDeclaredCertificate) }
       : rest;

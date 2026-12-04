@@ -19,6 +19,9 @@ node_modules/
 **/.env
 !.env.example
 !**/.env.example
+.env.production
+.env.production.*
+!.env.production.example
 key.properties
 **/key.properties
 *.keystore

@@ -185,16 +185,25 @@ export class ReverseProxyMiddleware implements NestMiddleware {
     // re-sent too: piping the drained stream sends nothing while Content-Length still says
     // otherwise, so the service waits until the 30 s timeout ("socket hang up").
     let bodyData: string | Buffer | null = null;
-    if (req.body != null && (req.readableEnded || Object.keys(req.body).length > 0)) {
+    if (req.body != null) {
       if (Buffer.isBuffer(req.body)) {
-        bodyData = req.body;
+        if (req.body.length > 0) bodyData = req.body;
       } else if (typeof req.body === 'string') {
-        bodyData = req.body;
-      } else {
-        bodyData = JSON.stringify(req.body);
+        if (req.body.length > 0) bodyData = req.body;
+      } else if (typeof req.body === 'object') {
+        if (Object.keys(req.body).length > 0 || req.readableEnded) {
+          bodyData = JSON.stringify(req.body);
+        }
       }
+    }
+
+    if (bodyData !== null) {
       forwardedHeaders['content-type'] = req.headers['content-type'] || 'application/json';
       forwardedHeaders['content-length'] = Buffer.byteLength(bodyData);
+      delete forwardedHeaders['transfer-encoding'];
+    } else if (req.readableEnded) {
+      delete forwardedHeaders['content-length'];
+      delete forwardedHeaders['transfer-encoding'];
     }
 
     const proxyReq = client.request(
@@ -243,10 +252,10 @@ export class ReverseProxyMiddleware implements NestMiddleware {
       }
     });
 
-    if (bodyData) {
+    if (bodyData !== null) {
       proxyReq.write(bodyData);
       proxyReq.end();
-    } else if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'DELETE') {
+    } else if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'DELETE' || req.readableEnded) {
       proxyReq.end();
     } else {
       req.pipe(proxyReq, { end: true });

@@ -4,8 +4,6 @@ import 'package:image_picker/image_picker.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_routes.dart';
 import '../../core/di/service_locator.dart';
-import '../../core/errors/failures.dart';
-import '../../core/errors/result.dart';
 import '../../core/widgets/app_animations.dart';
 import '../../core/widgets/refresh_error_banner.dart';
 import '../../core/widgets/skeleton_loader.dart';
@@ -67,8 +65,7 @@ class _PassportViewState extends State<PassportView> {
   Future<void> _loadEntitlements() async {
     try {
       if (sl.isRegistered<WalletRepository>()) {
-        final Result<EntitlementModel, Failure> res =
-            await sl<WalletRepository>().getEntitlements();
+        final res = await sl<WalletRepository>().getEntitlements();
         res.fold(
           onSuccess: (EntitlementModel data) {
             if (mounted) setState(() => _entitlements = data);

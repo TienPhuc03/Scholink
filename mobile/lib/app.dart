@@ -274,6 +274,9 @@ class _ScholinkAppState extends State<ScholinkApp> {
   /// else, instead of showing placeholder data. A failed load is skipped (retried next launch).
   Future<void> _ensurePassportComplete() async {
     if (!_isAuthenticated || _isGuest) return;
+    // Loaded even when onboarding was skipped: it also sets the header avatar on a cold start.
+    final PassportViewModel passportVm = _tabs.passport;
+    if (passportVm.passport == null) await passportVm.loadPassport();
     final String skipKey =
         'onboarding_skipped_${await sl<SecureStorageHelper>().getUserId() ?? ''}';
     SharedPreferences? prefs;
@@ -281,8 +284,6 @@ class _ScholinkAppState extends State<ScholinkApp> {
       prefs = await SharedPreferences.getInstance();
     } catch (_) {} // no plugin (tests): just don't remember the skip
     if (prefs?.getBool(skipKey) ?? false) return;
-    final PassportViewModel passportVm = _tabs.passport;
-    if (passportVm.passport == null) await passportVm.loadPassport();
     final PassportModel? p = passportVm.passport;
     if (!mounted || !_isAuthenticated || p == null || !p.needsOnboarding) {
       return;
@@ -866,6 +867,8 @@ class _ScholinkAppState extends State<ScholinkApp> {
               onOpenTeamSubmission: (TeamModel team, String competitionTitle) =>
                   _openTeamSubmission(
                       teamId: team.id, competitionTitle: competitionTitle),
+              onOpenMemberProfile: (String teamId, String studentId) =>
+                  _openTeammateProfile(teamId: teamId, studentId: studentId),
             ),
           if (_isGuest)
             const SizedBox.shrink()

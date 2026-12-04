@@ -296,6 +296,7 @@ class _NotificationTile extends StatelessWidget {
     if (raw.startsWith('[image]') || raw.startsWith('data:image')) {
       return '📷 [Hình ảnh]';
     }
+    if (raw.startsWith('[file:')) return '📎 [Tệp đính kèm]';
     return raw;
   }
 

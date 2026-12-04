@@ -35,6 +35,11 @@ class ChatViewModel extends BaseViewModel {
   StreamSubscription<Map<String, String>>? _mqttSubscription;
   StreamSubscription<bool>? _connectionStatusSub;
 
+  /// While a room is open and MQTT is down (broker unreachable from this network), new
+  /// messages are fetched by seq every few seconds instead of only after leaving the room.
+  Timer? _pollTimer;
+  bool _catchingUp = false;
+
   List<ChatRoomModel> get rooms => _rooms;
   List<ChatMessageModel> get messages => _messages;
   ChatRoomModel? get selectedRoom => _selectedRoom;
@@ -88,7 +93,10 @@ class ChatViewModel extends BaseViewModel {
       final String roomId = (decoded['roomId'] ?? '') as String;
 
       // Check if message belongs to the current room
-      if (_selectedRoom != null && _selectedRoom!.id == roomId) {
+      // Large attachments arrive without content: load them through REST by seq.
+      if (_selectedRoom?.id == roomId && decoded['content'] == null) {
+        unawaited(catchUpMissingMessages());
+      } else if (_selectedRoom != null && _selectedRoom!.id == roomId) {
         final ChatMessageModel incoming = ChatMessageModel.fromJson(decoded);
         _mergeAndDeduplicateIncoming(incoming);
 
@@ -104,7 +112,7 @@ class ChatViewModel extends BaseViewModel {
           _rooms.indexWhere((ChatRoomModel r) => r.id == roomId);
       if (roomIndex != -1) {
         final ChatRoomModel current = _rooms[roomIndex];
-        final String content = (decoded['content'] ?? '') as String;
+        final String content = (decoded['content'] ?? '[Tệp đính kèm]') as String;
         final int msgSeq = (decoded['seq'] ?? (current.lastSeq + 1)) as int;
         final bool isCurrentSelected = _selectedRoom?.id == roomId;
 
@@ -222,6 +230,15 @@ class ChatViewModel extends BaseViewModel {
     // Load initial history
     await loadMessages(room.id);
 
+    _pollTimer?.cancel();
+    _pollTimer = Timer.periodic(const Duration(seconds: 4), (Timer t) {
+      if (!_mqttManager.isConnected) unawaited(catchUpMissingMessages());
+      // Presence: the server skips chat pushes to members who read the room in the last 30 s.
+      if (t.tick % 5 == 0 && _hasPermission) {
+        unawaited(_repository.markAsRead(room.id, _lastSeq));
+      }
+    });
+
     // Reset unread in UI and inform backend of read receipt
     final int idx = _rooms.indexWhere((ChatRoomModel r) => r.id == room.id);
     if (idx != -1) {
@@ -237,6 +254,8 @@ class ChatViewModel extends BaseViewModel {
   }
 
   void clearSelectedRoom() {
+    _pollTimer?.cancel();
+    _pollTimer = null;
     if (_activeMqttTopic != null) {
       _mqttManager.unsubscribe(_activeMqttTopic!);
       _activeMqttTopic = null;
@@ -282,14 +301,19 @@ class ChatViewModel extends BaseViewModel {
 
   /// Gap-recovery: When MQTT reconnects, query missing messages using afterSeq and merge.
   Future<void> catchUpMissingMessages() async {
-    if (_selectedRoom == null || !_hasPermission) return;
+    if (_selectedRoom == null || !_hasPermission || _catchingUp) return;
+    final String roomId = _selectedRoom!.id;
 
+    _catchingUp = true;
     final Result<List<ChatMessageModel>, Failure> result =
         await _repository.getMessages(
-      _selectedRoom!.id,
+      roomId,
       afterSeq: _lastSeq,
       limit: 100,
     );
+    _catchingUp = false;
+    // The user switched rooms while this was loading.
+    if (_selectedRoom?.id != roomId) return;
 
     result.fold<void>(
       onSuccess: (List<ChatMessageModel> newMsgs) {
@@ -432,6 +456,7 @@ class ChatViewModel extends BaseViewModel {
 
   @override
   void dispose() {
+    _pollTimer?.cancel();
     if (_activeMqttTopic != null) {
       _mqttManager.unsubscribe(_activeMqttTopic!);
       _activeMqttTopic = null;

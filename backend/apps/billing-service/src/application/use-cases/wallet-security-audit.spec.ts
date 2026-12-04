@@ -43,6 +43,42 @@ describe('Billing & Wallet Security Audit (#1, #7, #8, #10, #11, #12)', () => {
     }
   });
 
+  it.each(['SANDBOX', 'SANDBOX_MOCK'] as const)('blocks %s creation and reconciliation in production', async (provider) => {
+    const order = new PaymentOrder('pay_old', {
+      userId: 'u1', amountVnd: 50000, provider, orderCode: 123456, status: 'PENDING',
+    });
+    const walletRepo = { findByUserId: jest.fn(), save: jest.fn(), update: jest.fn() };
+    const paymentRepo = {
+      findById: jest.fn().mockResolvedValue(order),
+      findByOrderCode: jest.fn(),
+      save: jest.fn(),
+      update: jest.fn(),
+    };
+    const useCase = new WalletUseCase(
+      walletRepo, paymentRepo, new PaymentGatewayFactory(new PayOsPaymentAdapter(), new SandboxPaymentAdapter()),
+    );
+    expect(useCase.getWalletCapabilities()).toMatchObject({
+      sandboxEnabled: true, topupProviders: ['PAYOS', 'SANDBOX'],
+    });
+
+    const previousEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      expect(useCase.getWalletCapabilities()).toMatchObject({
+        sandboxEnabled: false, payosMode: 'UNAVAILABLE', topupProviders: [],
+        skuPrices: { PLUS_1_MONTH: 49000 },
+      });
+      await expect(useCase.createTopupOrder('u1', { amountVnd: 50000, provider }))
+        .rejects.toMatchObject({ statusCode: 403 });
+      await expect(useCase.reconcileOrder(order.id, 'u1')).rejects.toMatchObject({ statusCode: 403 });
+      expect(paymentRepo.save).not.toHaveBeenCalled();
+      expect(paymentRepo.update).not.toHaveBeenCalled();
+      expect(walletRepo.update).not.toHaveBeenCalled();
+    } finally {
+      process.env.NODE_ENV = previousEnv;
+    }
+  });
+
   it('#10 enforces order ownership on getOrderStatus and omits currentBalanceVnd', async () => {
     const orders = new Map<string, PaymentOrder>();
     orders.set(
@@ -92,7 +128,7 @@ describe('Billing & Wallet Security Audit (#1, #7, #8, #10, #11, #12)', () => {
       update: jest.fn(async (o) => void orders.set(o.id, o)),
       markSucceededIfPending: jest.fn(async (id) => {
         const o = orders.get(id);
-        if (!o || o.status !== 'PENDING') return false;
+        if (!o || !['PENDING', 'EXPIRED'].includes(o.status)) return false;
         o.markSucceeded();
         return true;
       }),
@@ -155,6 +191,73 @@ describe('Billing & Wallet Security Audit (#1, #7, #8, #10, #11, #12)', () => {
     expect(holds).toHaveLength(1);
     expect(ledgers).toHaveLength(2);
     expect(ledgers.map((l) => l.direction).sort()).toEqual(['CREDIT', 'DEBIT']);
+  });
+
+  it('credits a payment that arrives after the order was EXPIRED', async () => {
+    const wallets = new Map<string, Wallet>();
+    const orders = new Map<string, PaymentOrder>();
+    const useCase = new WalletUseCase(
+      {
+        findByUserId: jest.fn(async (u) => wallets.get(u) ?? null),
+        save: jest.fn(async (w) => void wallets.set(w.userId, w)),
+        update: jest.fn(async (w) => void wallets.set(w.userId, w)),
+        creditAtomically: jest.fn(async (u, amount) => {
+          const cur = wallets.get(u) ?? new Wallet('w1', { userId: u, balanceVnd: 0, heldVnd: 0 });
+          cur.credit(amount);
+          wallets.set(u, cur);
+          return cur;
+        }),
+      },
+      {
+        findById: jest.fn(async (id) => orders.get(id) ?? null),
+        findByOrderCode: jest.fn(async (code) => [...orders.values()].find((o) => o.orderCode === code) ?? null),
+        save: jest.fn(async (o) => void orders.set(o.id, o)),
+        update: jest.fn(async (o) => void orders.set(o.id, o)),
+        markSucceededIfPending: jest.fn(async (id) => {
+          const o = orders.get(id);
+          if (!o || !['PENDING', 'EXPIRED'].includes(o.status)) return false;
+          o.markSucceeded();
+          return true;
+        }),
+      },
+      new PaymentGatewayFactory(new PayOsPaymentAdapter(), new SandboxPaymentAdapter()),
+    );
+
+    const order = await useCase.createTopupOrder('usr_late', { amountVnd: 200000, provider: 'PAYOS' });
+    orders.get(order.orderId)!.markExpired();
+
+    const res = await useCase.handleWebhook('PAYOS', { data: { orderCode: order.orderCode, amount: 200000 } });
+    expect(res).toMatchObject({ processed: true, status: 'SUCCEEDED' });
+    expect(wallets.get('usr_late')!.balanceVnd).toBe(200000);
+  });
+
+  it('gives a new order code when the first random one is already used', async () => {
+    const orders = new Map<string, PaymentOrder>();
+    const useCase = new WalletUseCase(
+      {
+        findByUserId: jest.fn(async () => null),
+        save: jest.fn(async () => undefined),
+        update: jest.fn(async () => undefined),
+      },
+      {
+        findById: jest.fn(async (id) => orders.get(id) ?? null),
+        findByOrderCode: jest.fn(async (code) => [...orders.values()].find((o) => o.orderCode === code) ?? null),
+        save: jest.fn(async (o) => void orders.set(o.id, o)),
+        update: jest.fn(async (o) => void orders.set(o.id, o)),
+      },
+      new PaymentGatewayFactory(new PayOsPaymentAdapter(), new SandboxPaymentAdapter()),
+    );
+
+    const random = jest.spyOn(Math, 'random');
+    try {
+      random.mockReturnValue(0);
+      const first = await useCase.createTopupOrder('usr_a', { amountVnd: 100000, provider: 'PAYOS' });
+      random.mockReturnValueOnce(0).mockReturnValueOnce(0.5);
+      const second = await useCase.createTopupOrder('usr_b', { amountVnd: 100000, provider: 'PAYOS' });
+      expect(second.orderCode).not.toBe(first.orderCode);
+    } finally {
+      random.mockRestore();
+    }
   });
 
   it('rejects webhook when amountVnd mismatches order amount and skips credit on CANCELLED', async () => {

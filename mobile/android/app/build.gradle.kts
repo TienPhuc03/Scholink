@@ -1,8 +1,16 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("dev.flutter.flutter-gradle-plugin")
     id("com.google.gms.google-services")
     id("com.google.firebase.firebase-perf")
+}
+
+val releaseSigningFile = rootProject.file("key.properties")
+val releaseSigningProperties = Properties()
+if (releaseSigningFile.isFile) {
+    releaseSigningFile.inputStream().use { releaseSigningProperties.load(it) }
 }
 
 extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
@@ -25,9 +33,20 @@ extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
         versionName = flutter.versionName
     }
 
-    buildTypes {
-        release {
-            signingConfig = signingConfigs.getByName("debug")
+    if (releaseSigningFile.isFile) {
+        val releaseSigning = signingConfigs.create("release") {
+            fun requiredProperty(name: String): String =
+                requireNotNull(releaseSigningProperties.getProperty(name)?.takeIf { it.isNotBlank() }) {
+                    "Missing $name in android/key.properties"
+                }
+
+            storeFile = rootProject.file(requiredProperty("storeFile"))
+            storePassword = requiredProperty("storePassword")
+            keyAlias = requiredProperty("keyAlias")
+            keyPassword = requiredProperty("keyPassword")
+        }
+        buildTypes.named("release") {
+            signingConfig = releaseSigning
         }
     }
 }

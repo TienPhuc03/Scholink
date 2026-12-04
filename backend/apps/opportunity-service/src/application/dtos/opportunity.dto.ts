@@ -70,7 +70,7 @@ export interface OpportunitySummaryResponseDto {
   fundingLevel?: string | null;
   minGpa?: number;
   requiredIelts?: number;
-  registerDeadline: string;
+  registerDeadline: string | null;
   timezone: string;
   isPromoted: boolean;
   status: string;
