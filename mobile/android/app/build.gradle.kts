@@ -15,7 +15,7 @@ if (releaseSigningFile.isFile) {
 
 extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
     namespace = "com.scholink.app"
-    compileSdk = 36
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
