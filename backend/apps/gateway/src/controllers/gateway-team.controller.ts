@@ -11,7 +11,7 @@ import {
   Headers,
   HttpException,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiHeader } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiHeader, ApiBody } from '@nestjs/swagger';
 import {
   JwtAuthGuard,
   RolesGuard,
@@ -42,8 +42,25 @@ async function forwardCollab(path: string, options: RequestInit = {}) {
 export class GatewayTeamController {
   @Post()
   @Roles('STUDENT')
-  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    description: 'Đổi khóa cho mỗi lần tạo đội mới.',
+    schema: { type: 'string', example: 'demo-create-team-001' },
+  })
   @ApiOperation({ summary: 'Tạo đội thi mới cho cuộc thi' })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      example: {
+        competitionId: 'ID_CUOC_THI',
+        name: 'Đội Scholink Demo',
+        description: 'Tìm đồng đội tham gia cuộc thi',
+        minSize: 2,
+        maxSize: 4,
+      },
+    },
+  })
   @ApiResponse({ status: 201, description: 'Tạo đội thành công' })
   async createTeam(
     @Req() req: { user: AuthenticatedUser },
@@ -65,6 +82,7 @@ export class GatewayTeamController {
   @Patch(':id')
   @Roles('STUDENT')
   @ApiOperation({ summary: 'Chỉnh sửa thông tin đội thi (Chỉ Trưởng đội)' })
+  @ApiBody({ schema: { type: 'object', example: { name: 'Đội Scholink Demo', maxSize: 5 } } })
   @ApiResponse({ status: 200, description: 'Cập nhật đội thành công' })
   async updateTeam(
     @Param('id') teamId: string,
@@ -99,8 +117,19 @@ export class GatewayTeamController {
 
   @Post(':id/join-requests')
   @Roles('STUDENT')
-  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    description: 'Đổi khóa cho mỗi yêu cầu mới.',
+    schema: { type: 'string', example: 'demo-join-team-001' },
+  })
   @ApiOperation({ summary: 'Gửi yêu cầu xin gia nhập đội thi (JoinRequest)' })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      example: { message: 'Mình muốn tham gia đội và có thể phụ trách phần Flutter.' },
+    },
+  })
   @ApiResponse({ status: 201, description: 'Đã gửi yêu cầu gia nhập' })
   async sendJoinRequest(
     @Param('id') teamId: string,
@@ -122,6 +151,14 @@ export class GatewayTeamController {
   @Post(':id/join-requests/:requestId/review')
   @Roles('STUDENT')
   @ApiOperation({ summary: 'Trưởng đội duyệt hoặc từ chối yêu cầu gia nhập đội' })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: { decision: { type: 'string', enum: ['ACCEPT', 'REJECT'] } },
+      required: ['decision'],
+      example: { decision: 'ACCEPT' },
+    },
+  })
   @ApiResponse({ status: 200, description: 'Đã xử lý yêu cầu' })
   async reviewJoinRequest(
     @Param('id') teamId: string,
@@ -159,6 +196,7 @@ export class GatewayTeamController {
   @Post(':id/transfer-leader')
   @Roles('STUDENT')
   @ApiOperation({ summary: 'Chuyển giao quyền đội trưởng cho thành viên khác' })
+  @ApiBody({ schema: { type: 'object', example: { newLeaderId: 'ID_THANH_VIEN' } } })
   @ApiResponse({ status: 200, description: 'Chuyển quyền thành công' })
   async transferLeader(
     @Param('id') teamId: string,

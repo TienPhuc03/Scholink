@@ -59,7 +59,7 @@ export class GatewayAuthController implements OnModuleInit {
     schema: {
       type: 'object',
       properties: {
-        email: { type: 'string', example: 'student.test@scholink.edu.vn' },
+        email: { type: 'string', example: 'demo.student@example.com' },
         password: { type: 'string', example: 'Student@2026' },
         fullName: { type: 'string', example: 'Nguyễn Văn Sinh Viên' },
       },
@@ -79,7 +79,7 @@ export class GatewayAuthController implements OnModuleInit {
     schema: {
       type: 'object',
       properties: {
-        email: { type: 'string', example: 'student@scholink.edu.vn' },
+        email: { type: 'string', example: 'demo.student@example.com' },
         password: { type: 'string', example: 'Student@2026' },
       },
       required: ['email', 'password'],
