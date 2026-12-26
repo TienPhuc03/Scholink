@@ -20,7 +20,7 @@ import {
   UpdateOrganizationStatusDto,
   UpdateOrganizationStatusDtoSchema,
 } from '../application/dtos/organization.dto';
-import { ZodValidationPipe, JwtAuthGuard, RolesGuard, Roles, AuthenticatedUser } from '@shared';
+import { ZodValidationPipe, JwtAuthGuard, RolesGuard, Roles, AuthenticatedUser, DomainException } from '@shared';
 
 @ApiTags('Admin Organization (Identity Microservice)')
 @ApiBearerAuth()
@@ -43,15 +43,19 @@ export class AdminOrganizationController {
   @Roles('ADMIN', 'ORGANIZER')
   @ApiOperation({ summary: 'Lấy danh sách các đơn vị tổ chức' })
   @ApiResponse({ status: 200, description: 'Danh sách đơn vị tổ chức' })
-  async listOrganizations() {
-    return this.orgUseCase.listOrganizations();
+  async listOrganizations(@Req() req: { user: AuthenticatedUser }) {
+    const orgs = await this.orgUseCase.listOrganizations();
+    return req.user.role === 'ADMIN' ? orgs : orgs.filter((org) => org.id === req.user.organizationId);
   }
 
   @Get(':id')
   @Roles('ADMIN', 'ORGANIZER')
   @ApiOperation({ summary: 'Xem chi tiết đơn vị tổ chức kèm danh sách thành viên' })
   @ApiResponse({ status: 200, description: 'Chi tiết đơn vị' })
-  async getOrganizationById(@Param('id') id: string) {
+  async getOrganizationById(@Req() req: { user: AuthenticatedUser }, @Param('id') id: string) {
+    if (req.user.role !== 'ADMIN' && req.user.organizationId !== id) {
+      throw DomainException.forbidden('Bạn chỉ được xem đơn vị của mình');
+    }
     return this.orgUseCase.getOrganizationById(id);
   }
 
