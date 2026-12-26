@@ -25,6 +25,16 @@ const SKU_PRICES = {
   VERIFICATION_BADGE: 29000,
 };
 
+/** Days each plan lasts; a SKU that is not listed never expires. */
+const SKU_DAYS: Partial<Record<PurchaseSkuDto['skuCode'], number>> = {
+  PLUS_1_MONTH: 30,
+  PLUS_1_YEAR: 365,
+  OPPORTUNITY_BOOST: 7,
+};
+
+const lastExpiry = (purchases: ReadonlyArray<{ expiresAt?: Date | null }>): number =>
+  Math.max(0, ...purchases.map((p) => (p.expiresAt ? new Date(p.expiresAt).getTime() : 0)));
+
 const sandboxEnabled = () =>
   process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test';
 
@@ -95,6 +105,7 @@ export class WalletUseCase {
         heldVnd: 0,
       });
       await this.walletRepo.save(wallet);
+      wallet = (await this.walletRepo.findByUserId(userId)) ?? wallet;
     }
 
     return {
@@ -281,7 +292,7 @@ export class WalletUseCase {
       };
     }
 
-    if (order.status !== 'PENDING') {
+    if (order.status !== 'PENDING' && order.status !== 'EXPIRED') {
       return {
         reconciled: false,
         orderId: order.id,
@@ -524,13 +535,6 @@ export class WalletUseCase {
     let remainingBalanceVnd = 0;
 
     let expiresAt: Date | null = null;
-    if (dto.skuCode === 'PLUS_1_MONTH') {
-      expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
-    } else if (dto.skuCode === 'PLUS_1_YEAR') {
-      expiresAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
-    } else if (dto.skuCode === 'OPPORTUNITY_BOOST') {
-      expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-    }
 
     await this.runInTransactionWithFallback(async (session) => {
       let updatedWallet: Wallet;
@@ -559,6 +563,8 @@ export class WalletUseCase {
       const sessionOpt = session ? { session } : {};
 
       if (this.purchaseModel) {
+        // Read after the wallet write: that write makes simultaneous purchases of one user run in turn.
+        expiresAt = await this.nextExpiry(userId, dto.skuCode, session);
         try {
           await this.purchaseModel.create(
             [
@@ -639,6 +645,27 @@ export class WalletUseCase {
     };
   }
 
+  /** End of the plan after this purchase: a renewal is added to the time that is left. */
+  private async nextExpiry(
+    userId: string,
+    skuCode: PurchaseSkuDto['skuCode'],
+    session?: ClientSession,
+  ): Promise<Date | null> {
+    const days = SKU_DAYS[skuCode];
+    const sameBenefit = skuCode.startsWith('PLUS_') ? ['PLUS_1_MONTH', 'PLUS_1_YEAR'] : [skuCode];
+    const owned = await this.purchaseModel
+      .find({ actorId: userId, status: 'FULFILLED', skuCode: { $in: sameBenefit } }, null, { session })
+      .lean()
+      .exec();
+    if (!days) {
+      if (owned.length > 0) {
+        throw DomainException.conflict(ErrorCode.STATE_CONFLICT, 'Bạn đã sở hữu gói này, không cần mua lại');
+      }
+      return null;
+    }
+    return new Date(Math.max(Date.now(), lastExpiry(owned)) + days * 24 * 60 * 60 * 1000);
+  }
+
   async getMyEntitlements(userId: string) {
     const now = new Date();
     const purchases = this.purchaseModel
@@ -663,16 +690,10 @@ export class WalletUseCase {
     const plusPurchases = purchases.filter(
       (p) => p.skuCode === 'PLUS_1_MONTH' || p.skuCode === 'PLUS_1_YEAR',
     );
-    const plusExpiresAt =
-      plusPurchases.length > 0 && plusPurchases[0].expiresAt
-        ? new Date(plusPurchases[0].expiresAt).toISOString()
-        : null;
+    const plusExpiresAt = plusPurchases.length > 0 ? new Date(lastExpiry(plusPurchases)).toISOString() : null;
 
     const boostPurchases = purchases.filter((p) => p.skuCode === 'OPPORTUNITY_BOOST');
-    const boostExpiresAt =
-      boostPurchases.length > 0 && boostPurchases[0].expiresAt
-        ? new Date(boostPurchases[0].expiresAt).toISOString()
-        : null;
+    const boostExpiresAt = boostPurchases.length > 0 ? new Date(lastExpiry(boostPurchases)).toISOString() : null;
 
     return {
       activeSkus,

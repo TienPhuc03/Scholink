@@ -24,14 +24,19 @@ export class MongooseWalletRepository implements IWalletRepository {
     });
   }
 
+  /** Creates the wallet; when a simultaneous request already did, that wallet is kept. */
   async save(wallet: Wallet): Promise<void> {
-    await this.model.create({
-      id: wallet.id,
-      userId: wallet.userId,
-      balanceVnd: wallet.balanceVnd,
-      heldVnd: wallet.heldVnd,
-      version: wallet.version,
-    });
+    try {
+      await this.model.create({
+        id: wallet.id,
+        userId: wallet.userId,
+        balanceVnd: wallet.balanceVnd,
+        heldVnd: wallet.heldVnd,
+        version: wallet.version,
+      });
+    } catch (err: any) {
+      if (err?.code !== 11000) throw err;
+    }
   }
 
   async update(wallet: Wallet): Promise<void> {

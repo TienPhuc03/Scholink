@@ -93,11 +93,12 @@ export class MongoosePaymentRepository implements IPaymentRepository, OnModuleIn
       .exec();
   }
 
-  // EXPIRED is included: money paid after the order timed out must still be credited.
+  // Not only PENDING: callers hold a verified payment, so money that arrives after the order timed
+  // out or was cancelled must still be credited. The status change makes it happen once.
   async markSucceededIfPending(orderId: string, session?: unknown): Promise<boolean> {
     const res = await this.model
       .updateOne(
-        { id: orderId, status: { $in: ['PENDING', 'EXPIRED'] } },
+        { id: orderId, status: { $in: ['PENDING', 'EXPIRED', 'CANCELLED', 'FAILED'] } },
         { $set: { status: 'SUCCEEDED' }, $inc: { version: 1 } },
         session ? { session: session as ClientSession } : undefined,
       )
