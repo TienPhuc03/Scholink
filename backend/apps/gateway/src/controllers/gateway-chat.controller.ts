@@ -62,16 +62,19 @@ export class GatewayChatController {
   @ApiOperation({ summary: 'Lấy tin nhắn trong phòng theo seq và cursor' })
   @ApiQuery({ name: 'limit', required: false, type: Number })
   @ApiQuery({ name: 'afterSeq', required: false, type: Number })
+  @ApiQuery({ name: 'beforeSeq', required: false, type: Number, description: 'Trang tin cũ hơn seq này' })
   @ApiResponse({ status: 200, description: 'Danh sách tin nhắn theo thứ tự seq' })
   async getMessages(
     @Param('id') roomId: string,
     @Headers('authorization') auth: string,
     @Query('limit') limit?: number,
     @Query('afterSeq') afterSeq?: number,
+    @Query('beforeSeq') beforeSeq?: number,
   ) {
     const query = new URLSearchParams();
     if (limit) query.set('limit', String(limit));
     if (afterSeq) query.set('afterSeq', String(afterSeq));
+    if (beforeSeq) query.set('beforeSeq', String(beforeSeq));
     return forwardCollab(`/api/v1/chats/rooms/${roomId}/messages?${query.toString()}`, {
       headers: { Authorization: auth },
     });

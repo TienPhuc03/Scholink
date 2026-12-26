@@ -27,7 +27,7 @@
     "test:security": "ts-node -r tsconfig-paths/register scripts/security-test.ts",
     "test:load": "ts-node -r tsconfig-paths/register scripts/load-test.ts",
     "test:regression": "ts-node -r tsconfig-paths/register scripts/regression-test.ts",
-    "test:race": "jest --testRegex f34-race.e2e-spec.ts$ --runInBand",
+    "test:race": "jest --testRegex e2e-spec.ts$ --runInBand",
     "test:all": "jest && ts-node -r tsconfig-paths/register scripts/test-e2e.ts && ts-node -r tsconfig-paths/register scripts/security-test.ts && ts-node -r tsconfig-paths/register scripts/regression-test.ts",
     "lint": "tsc --noEmit",
     "test": "jest",

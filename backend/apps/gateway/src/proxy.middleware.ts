@@ -3,6 +3,7 @@ import { Request, Response, NextFunction } from 'express';
 import * as http from 'http';
 import * as https from 'https';
 import { URL } from 'url';
+import { JwtService } from '@nestjs/jwt';
 import { DomainException, RateLimitGuard } from '@shared';
 
 export interface MicroserviceRoute {
@@ -95,7 +96,24 @@ export function isInternalOnlyPath(originalUrl: string): boolean {
 export class ReverseProxyMiddleware implements NestMiddleware {
   private readonly logger = new Logger('ReverseProxy');
 
-  constructor(@Optional() private readonly rateLimitGuard?: RateLimitGuard) {}
+  constructor(
+    @Optional() private readonly rateLimitGuard?: RateLimitGuard,
+    @Optional() private readonly jwtService?: JwtService,
+  ) {}
+
+  /**
+   * Who to count the request for. The services do the real authentication; here a valid signature is
+   * enough, so students sharing one IP (school or carrier network) do not use up each other's limit.
+   */
+  private verifiedUserId(req: Request): string | undefined {
+    const token = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1];
+    if (!token) return undefined;
+    try {
+      return this.jwtService?.verify<{ sub?: string }>(token).sub;
+    } catch {
+      return undefined;
+    }
+  }
 
   async use(req: Request, res: Response, next: NextFunction) {
     const originalUrl = req.originalUrl || req.url;
@@ -145,6 +163,8 @@ export class ReverseProxyMiddleware implements NestMiddleware {
         !req.readableEnded && (!req.body || Object.keys(req.body).length === 0);
       if (shouldPauseStream) req.pause();
       try {
+        const userId = this.verifiedUserId(req);
+        if (userId) (req as Request & { user?: { userId: string } }).user = { userId };
         await this.rateLimitGuard.consumeRequest(req, res);
       } catch (err: any) {
         if (shouldPauseStream && !req.readableEnded) req.resume();

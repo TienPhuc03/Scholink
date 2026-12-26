@@ -1,0 +1,20 @@
+# Khoá broker MQTT: chỉ tài khoản Scholink đọc được topic của mình (mặc định EMQX cho kết nối ẩn danh).
+# Chạy: docker compose -f docker-compose.yml -f docker-compose.mqtt-auth.yml up -d emqx
+# Trước đó đặt MQTT_USERNAME và MQTT_PASSWORD trong backend/.env, rồi khởi động lại backend.
+# Collaboration service (cổng 3003) trả lời EMQX; service này tắt thì không ai kết nối mới được.
+services:
+  emqx:
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+    environment:
+      EMQX_AUTHENTICATION: >-
+        [{mechanism = password_based, backend = http, method = post,
+        url = "http://host.docker.internal:3003/api/v1/chats/mqtt/auth",
+        headers {"content-type" = "application/json"},
+        body {username = "$${username}", password = "$${password}"}}]
+      EMQX_AUTHORIZATION__NO_MATCH: deny
+      EMQX_AUTHORIZATION__SOURCES: >-
+        [{type = http, method = post,
+        url = "http://host.docker.internal:3003/api/v1/chats/mqtt/acl",
+        headers {"content-type" = "application/json"},
+        body {username = "$${username}", topic = "$${topic}", action = "$${action}"}}]

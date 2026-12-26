@@ -84,6 +84,17 @@ export class IdempotencyGuard implements CanActivate {
       processingEntry,
     );
 
+    // Redis answered neither "yours" nor "taken" (a dropped connection): running without the lock
+    // could charge or submit twice, so the client retries with the same key instead.
+    if (!acquired && !existing) {
+      response.setHeader('Retry-After', '2');
+      throw new DomainException(
+        ErrorCode.REQUEST_IN_PROGRESS,
+        'Yêu cầu đang được xử lý, vui lòng thử lại sau giây lát',
+        409,
+      );
+    }
+
     if (!acquired && existing) {
       if (existing.requestHash !== requestHash) {
         throw new DomainException(
