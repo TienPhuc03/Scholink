@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'package:flutter/foundation.dart' show VoidCallback;
 import '../../core/errors/failures.dart';
 import '../../core/errors/result.dart';
 import '../../core/realtime/mqtt_manager.dart';
@@ -25,20 +26,29 @@ class ChatViewModel extends BaseViewModel {
 
   /// Permission status in the current room (becomes false on 403/kicked/left team).
   bool _hasPermission = true;
+  String? _permissionErrorMessage;
 
   /// Room readiness status (ready when messages loaded and MQTT topic subscribed).
   bool _isReady = false;
+
+  /// Older history pagination state.
+  bool _isLoadingOlder = false;
+  bool _hasMoreOlder = false;
+  String? _olderErrorMessage;
 
   /// Active MQTT room topic currently subscribed.
   String? _activeMqttTopic;
 
   StreamSubscription<Map<String, String>>? _mqttSubscription;
   StreamSubscription<bool>? _connectionStatusSub;
+  late final VoidCallback _reconnectCallback;
 
   /// While a room is open and MQTT is down (broker unreachable from this network), new
   /// messages are fetched by seq every few seconds instead of only after leaving the room.
   Timer? _pollTimer;
-  bool _catchingUp = false;
+  String? _catchingUpRoomId;
+  bool _sessionEnded = false;
+  bool _disposed = false;
 
   List<ChatRoomModel> get rooms => _rooms;
   List<ChatMessageModel> get messages => _messages;
@@ -46,7 +56,11 @@ class ChatViewModel extends BaseViewModel {
   String? get currentUserId => _currentUserId;
   int get lastSeq => _lastSeq;
   bool get hasPermission => _hasPermission;
+  String? get permissionErrorMessage => _permissionErrorMessage;
   bool get isReady => _isReady;
+  bool get isLoadingOlder => _isLoadingOlder;
+  bool get hasMoreOlder => _hasMoreOlder;
+  String? get olderErrorMessage => _olderErrorMessage;
   bool get isMqttConnected => _mqttManager.isConnected;
 
   ChatViewModel({
@@ -59,10 +73,42 @@ class ChatViewModel extends BaseViewModel {
     _initMqttListeners();
   }
 
+  void _safeNotify() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
+
+  bool _isForbidden(Failure failure) =>
+      failure is ServerFailure && failure.statusCode == 403;
+
+  void _revokePermission(String? message) {
+    _hasPermission = false;
+    _isReady = false;
+    _permissionErrorMessage = message;
+    _pollTimer?.cancel();
+    _pollTimer = null;
+    if (_activeMqttTopic != null) {
+      _mqttManager.unsubscribe(_activeMqttTopic!);
+      _activeMqttTopic = null;
+    }
+  }
+
+  int? _smallestLoadedSeq() {
+    int? smallest;
+    for (final ChatMessageModel m in _messages) {
+      if (m.seq > 0 && (smallest == null || m.seq < smallest)) {
+        smallest = m.seq;
+      }
+    }
+    return smallest;
+  }
+
   void _initMqttListeners() {
     // 1. Listen for real-time messages broadcast over MQTT
     _mqttSubscription =
         _mqttManager.messageStream.listen((Map<String, String> data) {
+      if (_disposed || _sessionEnded) return;
       final String? topic = data['topic'];
       final String? payloadStr = data['payload'];
 
@@ -72,20 +118,23 @@ class ChatViewModel extends BaseViewModel {
     });
 
     // 2. Listen for reconnection events to perform gap-recovery / catch-up via REST afterSeq
-    _mqttManager.onAutoReconnected = () {
-      if (_selectedRoom != null && _hasPermission) {
-        catchUpMissingMessages();
+    _reconnectCallback = () {
+      if (!_disposed && !_sessionEnded && _selectedRoom != null && _hasPermission) {
+        unawaited(catchUpMissingMessages());
       }
     };
+    _mqttManager.onAutoReconnected = _reconnectCallback;
 
     _connectionStatusSub =
         _mqttManager.connectionStatusStream.listen((bool connected) {
-      notifyListeners();
+      if (_disposed || _sessionEnded) return;
+      _safeNotify();
     });
   }
 
   /// Handles incoming MQTT message payload, deduplicates, and merges into the UI.
   void _handleIncomingMqttMessage(String topic, String payloadStr) {
+    if (_disposed || _sessionEnded) return;
     try {
       final dynamic decoded = jsonDecode(payloadStr);
       if (decoded is! Map<String, dynamic>) return;
@@ -103,7 +152,7 @@ class ChatViewModel extends BaseViewModel {
         // Update read cursor if user is actively in this room
         if (incoming.seq > _lastSeq) {
           _lastSeq = incoming.seq;
-          _repository.markAsRead(roomId, _lastSeq);
+          unawaited(_repository.markAsRead(roomId, _lastSeq));
         }
       }
 
@@ -122,7 +171,7 @@ class ChatViewModel extends BaseViewModel {
           lastSeq: max(current.lastSeq, msgSeq),
           unreadCount: isCurrentSelected ? 0 : current.unreadCount + 1,
         );
-        notifyListeners();
+        _safeNotify();
       }
     } catch (_) {
       // Ignored non-json payloads or notifications
@@ -180,22 +229,26 @@ class ChatViewModel extends BaseViewModel {
         _lastSeq = max(_lastSeq, seqs.reduce(max));
       }
     }
-    notifyListeners();
+    _safeNotify();
   }
 
   Future<void> initUser() async {
     _currentUserId = await _secureStorage.getUserId();
+    if (_disposed || _sessionEnded) return;
     if (_currentUserId != null && !_mqttManager.isConnected) {
       await _mqttManager.connect(_currentUserId!);
     }
   }
 
   Future<void> loadRooms() async {
+    if (_disposed || _sessionEnded) return;
     setLoading();
     await initUser();
+    if (_disposed || _sessionEnded) return;
 
     final Result<List<ChatRoomModel>, Failure> result =
         await _repository.getMyRooms();
+    if (_disposed || _sessionEnded) return;
 
     result.fold<void>(
       onSuccess: (List<ChatRoomModel> data) {
@@ -210,7 +263,11 @@ class ChatViewModel extends BaseViewModel {
 
   /// Opens a room, subscribes to its MQTT topic, loads history, and resets unread count.
   Future<void> selectRoom(ChatRoomModel room) async {
-    // Unsubscribe from previous room if any
+    if (_disposed || _sessionEnded) return;
+
+    // Stop previous room's polling and unsubscribe before switching.
+    _pollTimer?.cancel();
+    _pollTimer = null;
     if (_activeMqttTopic != null) {
       _mqttManager.unsubscribe(_activeMqttTopic!);
       _activeMqttTopic = null;
@@ -218,10 +275,15 @@ class ChatViewModel extends BaseViewModel {
 
     _selectedRoom = room;
     _hasPermission = true;
+    _permissionErrorMessage = null;
     _isReady = false;
     _lastSeq = 0;
     _messages = <ChatMessageModel>[];
-    notifyListeners();
+    _isLoadingOlder = false;
+    _hasMoreOlder = false;
+    _olderErrorMessage = null;
+    _catchingUpRoomId = null;
+    _safeNotify();
 
     // Subscribe to new room topic: scholink/rooms/{roomId}/messages
     _activeMqttTopic = 'scholink/rooms/${room.id}/messages';
@@ -230,8 +292,16 @@ class ChatViewModel extends BaseViewModel {
     // Load initial history
     await loadMessages(room.id);
 
+    // Stop if the room changed, session ended, or access was denied while loading.
+    if (_disposed || _sessionEnded || _selectedRoom?.id != room.id) return;
+    if (!_hasPermission) return;
+
     _pollTimer?.cancel();
     _pollTimer = Timer.periodic(const Duration(seconds: 4), (Timer t) {
+      if (_disposed || _sessionEnded || _selectedRoom?.id != room.id) {
+        t.cancel();
+        return;
+      }
       if (!_mqttManager.isConnected) unawaited(catchUpMissingMessages());
       // Presence: the server skips chat pushes to members who read the room in the last 30 s.
       if (t.tick % 5 == 0 && _hasPermission) {
@@ -250,7 +320,7 @@ class ChatViewModel extends BaseViewModel {
     }
 
     _isReady = true;
-    notifyListeners();
+    _safeNotify();
   }
 
   void clearSelectedRoom() {
@@ -264,34 +334,39 @@ class ChatViewModel extends BaseViewModel {
     _messages = <ChatMessageModel>[];
     _lastSeq = 0;
     _hasPermission = true;
+    _permissionErrorMessage = null;
     _isReady = false;
-    notifyListeners();
+    _isLoadingOlder = false;
+    _hasMoreOlder = false;
+    _olderErrorMessage = null;
+    _catchingUpRoomId = null;
+    _safeNotify();
   }
 
   /// Loads initial message history. Handles 403 Forbidden if user is kicked or left team.
   Future<void> loadMessages(String roomId, {bool showLoading = true}) async {
+    if (_disposed || _sessionEnded) return;
     if (showLoading) setLoading();
 
     final Result<List<ChatMessageModel>, Failure> result =
         await _repository.getMessages(roomId, limit: 50);
 
+    // Stop if the room changed or session ended while the request was in flight.
+    if (_disposed || _sessionEnded || _selectedRoom?.id != roomId) return;
+
     result.fold<void>(
       onSuccess: (List<ChatMessageModel> data) {
         _hasPermission = true;
+        _permissionErrorMessage = null;
         _sortAndAssignMessages(data);
+        final int? smallest = _smallestLoadedSeq();
+        _hasMoreOlder = smallest != null && smallest > 1;
         setSuccess();
       },
       onFailure: (Failure failure) {
-        if (failure.message.contains('403') ||
-            failure.message.contains('FORBIDDEN')) {
-          _hasPermission = false;
-          _isReady = false;
-          if (_activeMqttTopic != null) {
-            _mqttManager.unsubscribe(_activeMqttTopic!);
-            _activeMqttTopic = null;
-          }
-          setError(
-              'Bạn không có quyền truy cập hoặc đã rời khỏi đội (403 Forbidden).');
+        if (_isForbidden(failure)) {
+          _revokePermission(failure.message);
+          setError(failure.message);
         } else {
           setError(failure.message);
         }
@@ -299,21 +374,106 @@ class ChatViewModel extends BaseViewModel {
     );
   }
 
+  /// Loads the page of messages strictly before the smallest loaded seq.
+  Future<void> loadOlderMessages() async {
+    final ChatRoomModel? room = _selectedRoom;
+    if (_disposed ||
+        _sessionEnded ||
+        room == null ||
+        !_hasPermission ||
+        _isLoadingOlder ||
+        !_hasMoreOlder) {
+      return;
+    }
+
+    final int? beforeSeq = _smallestLoadedSeq();
+    if (beforeSeq == null || beforeSeq <= 1) {
+      _hasMoreOlder = false;
+      _safeNotify();
+      return;
+    }
+
+    final String roomId = room.id;
+    _isLoadingOlder = true;
+    _olderErrorMessage = null;
+    _safeNotify();
+
+    final Result<List<ChatMessageModel>, Failure> result =
+        await _repository.getMessages(
+      roomId,
+      beforeSeq: beforeSeq,
+      limit: 50,
+    );
+
+    if (_disposed || _sessionEnded || _selectedRoom?.id != roomId) return;
+
+    _isLoadingOlder = false;
+
+    result.fold<void>(
+      onSuccess: (List<ChatMessageModel> olderMsgs) {
+        if (olderMsgs.isEmpty) {
+          _hasMoreOlder = false;
+          _safeNotify();
+          return;
+        }
+        final List<ChatMessageModel> merged =
+            List<ChatMessageModel>.from(_messages);
+        for (final ChatMessageModel msg in olderMsgs) {
+          final bool exists = merged.any(
+            (ChatMessageModel m) =>
+                (m.id.isNotEmpty && m.id == msg.id) ||
+                (m.seq > 0 && m.seq == msg.seq),
+          );
+          if (!exists) {
+            merged.add(msg);
+          }
+        }
+        int? newSmallest;
+        for (final ChatMessageModel m in merged) {
+          if (m.seq > 0 && (newSmallest == null || m.seq < newSmallest)) {
+            newSmallest = m.seq;
+          }
+        }
+        _hasMoreOlder =
+            newSmallest != null && newSmallest > 1 && newSmallest < beforeSeq;
+        _sortAndAssignMessages(merged);
+      },
+      onFailure: (Failure failure) {
+        if (_isForbidden(failure)) {
+          _revokePermission(failure.message);
+          _safeNotify();
+        } else {
+          // Keep existing messages and _hasMoreOlder so the user can retry.
+          _olderErrorMessage = failure.message;
+          _safeNotify();
+        }
+      },
+    );
+  }
+
   /// Gap-recovery: When MQTT reconnects, query missing messages using afterSeq and merge.
   Future<void> catchUpMissingMessages() async {
-    if (_selectedRoom == null || !_hasPermission || _catchingUp) return;
+    if (_disposed ||
+        _sessionEnded ||
+        _selectedRoom == null ||
+        !_hasPermission) {
+      return;
+    }
     final String roomId = _selectedRoom!.id;
+    if (_catchingUpRoomId == roomId) return;
 
-    _catchingUp = true;
+    _catchingUpRoomId = roomId;
     final Result<List<ChatMessageModel>, Failure> result =
         await _repository.getMessages(
       roomId,
       afterSeq: _lastSeq,
       limit: 100,
     );
-    _catchingUp = false;
-    // The user switched rooms while this was loading.
-    if (_selectedRoom?.id != roomId) return;
+    if (_catchingUpRoomId == roomId) {
+      _catchingUpRoomId = null;
+    }
+    // The user switched rooms or session ended while this was loading.
+    if (_disposed || _sessionEnded || _selectedRoom?.id != roomId) return;
 
     result.fold<void>(
       onSuccess: (List<ChatMessageModel> newMsgs) {
@@ -333,15 +493,14 @@ class ChatViewModel extends BaseViewModel {
           _sortAndAssignMessages(merged);
 
           if (_lastSeq > 0) {
-            _repository.markAsRead(_selectedRoom!.id, _lastSeq);
+            unawaited(_repository.markAsRead(roomId, _lastSeq));
           }
         }
       },
       onFailure: (Failure failure) {
-        if (failure.message.contains('403')) {
-          _hasPermission = false;
-          _isReady = false;
-          notifyListeners();
+        if (_isForbidden(failure)) {
+          _revokePermission(failure.message);
+          _safeNotify();
         }
       },
     );
@@ -350,7 +509,13 @@ class ChatViewModel extends BaseViewModel {
   /// Sends a message with an idempotent clientMsgId.
   /// Displays as Pending immediately, transitions to Sent upon ACK, or Failed on error.
   Future<bool> sendMessage(String content, {String? assetId}) async {
-    if (_selectedRoom == null || !_hasPermission || !_isReady) return false;
+    if (_disposed ||
+        _sessionEnded ||
+        _selectedRoom == null ||
+        !_hasPermission ||
+        !_isReady) {
+      return false;
+    }
 
     final String trimmed = content.trim();
     if (trimmed.isEmpty) return false;
@@ -373,14 +538,16 @@ class ChatViewModel extends BaseViewModel {
 
     // Optimistic UI update
     _messages.add(pendingMsg);
-    notifyListeners();
+    _safeNotify();
 
     return _executeSendMessage(pendingMsg);
   }
 
   /// Retries sending a previously failed message using the SAME clientMsgId (Idempotent).
   Future<bool> retryMessage(ChatMessageModel failedMsg) async {
-    if (_selectedRoom == null || !_hasPermission) return false;
+    if (_disposed || _sessionEnded || _selectedRoom == null || !_hasPermission) {
+      return false;
+    }
 
     final int index = _messages.indexWhere(
         (ChatMessageModel m) => m.clientMsgId == failedMsg.clientMsgId);
@@ -389,7 +556,7 @@ class ChatViewModel extends BaseViewModel {
         sendStatus: MessageSendStatus.pending,
         errorMessage: null,
       );
-      notifyListeners();
+      _safeNotify();
     }
 
     return _executeSendMessage(failedMsg);
@@ -403,6 +570,10 @@ class ChatViewModel extends BaseViewModel {
       clientMsgId: msg.clientMsgId!,
       assetId: msg.assetId,
     );
+
+    if (_disposed || _sessionEnded || _selectedRoom?.id != msg.roomId) {
+      return false;
+    }
 
     return result.fold<bool>(
       onSuccess: (ChatMessageModel sent) {
@@ -419,23 +590,16 @@ class ChatViewModel extends BaseViewModel {
         final int index = _messages.indexWhere(
           (ChatMessageModel m) => m.clientMsgId == msg.clientMsgId,
         );
-        if (index != -1) {
-          if (failure.message.contains('403') ||
-              failure.message.contains('FORBIDDEN')) {
-            _hasPermission = false;
-            _isReady = false;
-            _messages[index] = _messages[index].copyWith(
-              sendStatus: MessageSendStatus.failed,
-              errorMessage: 'Bạn đã mất quyền gửi tin trong phòng này (403).',
-            );
-          } else {
-            _messages[index] = _messages[index].copyWith(
-              sendStatus: MessageSendStatus.failed,
-              errorMessage: failure.message,
-            );
-          }
-          notifyListeners();
+        if (_isForbidden(failure)) {
+          _revokePermission(failure.message);
         }
+        if (index != -1) {
+          _messages[index] = _messages[index].copyWith(
+            sendStatus: MessageSendStatus.failed,
+            errorMessage: failure.message,
+          );
+        }
+        _safeNotify();
         return false;
       },
     );
@@ -443,26 +607,44 @@ class ChatViewModel extends BaseViewModel {
 
   /// Handles user leaving the team or session revocation: unsubscribes topic and disables composer.
   void handleTeamLeft(String teamId) {
+    if (_disposed || _sessionEnded) return;
     if (_selectedRoom?.refId == teamId) {
-      _hasPermission = false;
-      _isReady = false;
-      if (_activeMqttTopic != null) {
-        _mqttManager.unsubscribe(_activeMqttTopic!);
-        _activeMqttTopic = null;
-      }
-      notifyListeners();
+      _revokePermission('Bạn đã rời khỏi đội này.');
+      _safeNotify();
     }
   }
 
-  @override
-  void dispose() {
+  /// Ends the active chat session without notifying listeners (safe to call on logout/reset).
+  void endSession() {
+    _sessionEnded = true;
     _pollTimer?.cancel();
+    _pollTimer = null;
     if (_activeMqttTopic != null) {
       _mqttManager.unsubscribe(_activeMqttTopic!);
       _activeMqttTopic = null;
     }
-    _mqttSubscription?.cancel();
-    _connectionStatusSub?.cancel();
+    if (_mqttSubscription != null) {
+      unawaited(_mqttSubscription!.cancel());
+      _mqttSubscription = null;
+    }
+    if (_connectionStatusSub != null) {
+      unawaited(_connectionStatusSub!.cancel());
+      _connectionStatusSub = null;
+    }
+    if (identical(_mqttManager.onAutoReconnected, _reconnectCallback)) {
+      _mqttManager.onAutoReconnected = null;
+    }
+    _selectedRoom = null;
+    _isReady = false;
+    _isLoadingOlder = false;
+    _hasMoreOlder = false;
+    _catchingUpRoomId = null;
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    endSession();
     super.dispose();
   }
 }

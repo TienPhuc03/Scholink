@@ -6,29 +6,16 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/widgets/app_widgets.dart';
+import '../../core/widgets/refresh_error_banner.dart';
 import '../../core/widgets/skeleton_loader.dart';
 import '../../core/widgets/user_avatar_view.dart';
 import 'team_model.dart';
 import 'team_viewmodel.dart';
+import 'widgets/team_form_sheet.dart';
 import '../../core/utils/text_search.dart';
 
-const List<String> kTeamAvatarPresets = <String>[
-  'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=200&q=80',
-  'https://images.unsplash.com/photo-1634017839464-5c339ebe3cb4?auto=format&fit=crop&w=200&q=80',
-  'https://images.unsplash.com/photo-1620641788421-7a1c342ea42e?auto=format&fit=crop&w=200&q=80',
-  'https://images.unsplash.com/photo-1635070041078-e363dbe005cb?auto=format&fit=crop&w=200&q=80',
-  'https://images.unsplash.com/photo-1563089145-599997674d42?auto=format&fit=crop&w=200&q=80',
-  'https://images.unsplash.com/photo-1550745165-9bc0b252726f?auto=format&fit=crop&w=200&q=80',
-];
-
-const List<String> kTeamBannerPresets = <String>[
-  'https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=800&q=80',
-  'https://images.unsplash.com/photo-1531482615713-2afd69097998?auto=format&fit=crop&w=800&q=80',
-  'https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=800&q=80',
-  'https://images.unsplash.com/photo-1517245386807-bb43f82c33c4?auto=format&fit=crop&w=800&q=80',
-  'https://images.unsplash.com/photo-1519389950473-47ba0277781c?auto=format&fit=crop&w=800&q=80',
-  'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?auto=format&fit=crop&w=800&q=80',
-];
+export 'widgets/team_form_sheet.dart'
+    show kTeamAvatarPresets, kTeamBannerPresets;
 
 /// Screen for Team Listing, Searching, Filtering and Team Management (AC-02).
 /// Pixel-perfect 1:1 match to Scholink Design System:
@@ -219,584 +206,36 @@ class _TeamListViewState extends State<TeamListView> {
   // 1. DIALOG TẠO ĐỘI THI (CREATE)
   // =========================================================================
   void _showCreateTeamDialog() {
-    final TextEditingController nameController = TextEditingController();
-    final TextEditingController descController = TextEditingController();
-    final TextEditingController skillsController = TextEditingController();
-    int minSize = 2;
-    int maxSize = 4;
-    String selectedAvatar = kTeamAvatarPresets[0];
-    String selectedBanner = kTeamBannerPresets[0];
-    String? localError;
-    CompetitionOption? competition = _competitionId.isEmpty ||
+    unawaited(_openCreateTeamSheet());
+  }
+
+  Future<void> _openCreateTeamSheet() async {
+    final CompetitionOption? initialCompetition = _competitionId.isEmpty ||
             _competitionId == TeamViewModel.allCompetitionsId
         ? null
         : CompetitionOption(id: _competitionId, title: _competitionTitle);
-
-    showModalBottomSheet<void>(
+    final CompetitionOption? chosen = await TeamFormSheet.showCreate(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (BuildContext ctx) {
-        return StatefulBuilder(
-          builder: (BuildContext context, StateSetter setModalState) {
-            return Padding(
-              padding: EdgeInsets.only(
-                left: 20,
-                right: 20,
-                top: 16,
-                bottom: MediaQuery.of(context).viewInsets.bottom + 24,
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    // Drag Handle
-                    Center(
-                      child: Container(
-                        width: 36,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFD1D5DB),
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: <Widget>[
-                        const Text(
-                          'Tạo Đội Thi Mới',
-                          style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFF0F172A)),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.close_rounded, size: 20),
-                          onPressed: () => Navigator.pop(ctx),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-
-                    // The competition the team enters (decides who it recruits).
-                    InkWell(
-                      key: const Key('create_team_competition'),
-                      borderRadius: BorderRadius.circular(10),
-                      onTap: () async {
-                        final CompetitionOption? c =
-                            await _showCompetitionPicker();
-                        if (c != null) {
-                          setModalState(() {
-                            competition = c;
-                            localError = null;
-                          });
-                        }
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.all(12),
-                        margin: const EdgeInsets.only(bottom: 12),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: const Color(0xFFE2E8F0)),
-                        ),
-                        child: Row(
-                          children: <Widget>[
-                            const Icon(Icons.emoji_events_outlined,
-                                color: Color(0xFF4F46E5)),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: <Widget>[
-                                  const Text('Cuộc thi (*)',
-                                      style: TextStyle(
-                                          fontSize: 12,
-                                          color: Color(0xFF64748B))),
-                                  Text(
-                                    competition?.title ?? 'Chọn cuộc thi',
-                                    style: const TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w600),
-                                  ),
-                                  if (competition?.isPending ?? false)
-                                    const Text(
-                                      'Chờ admin xác minh: đội chỉ mình bạn thấy cho tới khi được duyệt.',
-                                      style: TextStyle(
-                                          fontSize: 11.5,
-                                          color: Color(0xFFB45309)),
-                                    ),
-                                ],
-                              ),
-                            ),
-                            const Text('Đổi',
-                                style: TextStyle(
-                                    color: Color(0xFF4F46E5),
-                                    fontWeight: FontWeight.w600)),
-                          ],
-                        ),
-                      ),
-                    ),
-
-                    if (localError != null)
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        margin: const EdgeInsets.only(bottom: 12),
-                        decoration: BoxDecoration(
-                          color: AppColors.error.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                              color: AppColors.error.withValues(alpha: 0.3)),
-                        ),
-                        child: Text(
-                          localError!,
-                          style: const TextStyle(
-                              color: AppColors.error, fontSize: 13),
-                        ),
-                      ),
-
-                    // Live Header Preview (Banner + Avatar)
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: SizedBox(
-                        height: 100,
-                        child: Stack(
-                          children: <Widget>[
-                            Positioned.fill(
-                              child: AppNetworkOrBase64Image(
-                                src: selectedBanner,
-                                fit: BoxFit.cover,
-                                placeholder: Container(
-                                  color: const Color(0xFF4F46E5),
-                                ),
-                              ),
-                            ),
-                            Container(
-                              color: Colors.black.withValues(alpha: 0.3),
-                            ),
-                            Positioned(
-                              top: 8,
-                              right: 8,
-                              child: InkWell(
-                                onTap: () => _pickImageSource(
-                                  context: context,
-                                  isBanner: true,
-                                  onPicked: (String uri) =>
-                                      setModalState(() => selectedBanner = uri),
-                                ),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8, vertical: 4),
-                                  decoration: BoxDecoration(
-                                    color: Colors.black.withValues(alpha: 0.6),
-                                    borderRadius: BorderRadius.circular(20),
-                                    border: Border.all(
-                                        color: Colors.white.withValues(alpha: 0.4),
-                                        width: 1),
-                                  ),
-                                  child: const Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: <Widget>[
-                                      Icon(Icons.camera_alt_rounded,
-                                          size: 13, color: Colors.white),
-                                      SizedBox(width: 4),
-                                      Text('Đổi ảnh bìa',
-                                          style: TextStyle(
-                                              color: Colors.white,
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w600)),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                            Positioned(
-                              left: 12,
-                              bottom: 12,
-                              child: Row(
-                                children: <Widget>[
-                                  GestureDetector(
-                                    onTap: () => _pickImageSource(
-                                      context: context,
-                                      isBanner: false,
-                                      onPicked: (String uri) =>
-                                          setModalState(() => selectedAvatar = uri),
-                                    ),
-                                    child: Stack(
-                                      children: <Widget>[
-                                        ClipRRect(
-                                          borderRadius: BorderRadius.circular(10),
-                                          child: SizedBox(
-                                            width: 46,
-                                            height: 46,
-                                            child: AppNetworkOrBase64Image(
-                                              src: selectedAvatar,
-                                              fit: BoxFit.cover,
-                                              placeholder: Container(
-                                                  color: const Color(0xFFEEF0FD)),
-                                            ),
-                                          ),
-                                        ),
-                                        Positioned(
-                                          right: 0,
-                                          bottom: 0,
-                                          child: Container(
-                                            padding: const EdgeInsets.all(3),
-                                            decoration: const BoxDecoration(
-                                              color: Color(0xFF4F46E5),
-                                              shape: BoxShape.circle,
-                                            ),
-                                            child: const Icon(
-                                              Icons.camera_alt_rounded,
-                                              size: 10,
-                                              color: Colors.white,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Text(
-                                    nameController.text.trim().isNotEmpty
-                                        ? nameController.text.trim()
-                                        : 'Tên đội của bạn',
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 14.5,
-                                      shadows: <Shadow>[
-                                        Shadow(
-                                            blurRadius: 4, color: Colors.black)
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-
-                    // Hai nút tải ảnh lên trực tiếp từ thư viện / máy ảnh
-                    Row(
-                      children: <Widget>[
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(
-                                  vertical: 9, horizontal: 8),
-                              side: const BorderSide(
-                                  color: Color(0xFF4F46E5), width: 1.2),
-                              shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(8)),
-                            ),
-                            onPressed: () => _pickImageSource(
-                              context: context,
-                              isBanner: true,
-                              onPicked: (String uri) =>
-                                  setModalState(() => selectedBanner = uri),
-                            ),
-                            icon: const Icon(Icons.add_photo_alternate_outlined,
-                                size: 17, color: Color(0xFF4F46E5)),
-                            label: const Text('Tải ảnh bìa lên',
-                                style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: Color(0xFF4F46E5))),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(
-                                  vertical: 9, horizontal: 8),
-                              side: const BorderSide(
-                                  color: Color(0xFF4F46E5), width: 1.2),
-                              shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(8)),
-                            ),
-                            onPressed: () => _pickImageSource(
-                              context: context,
-                              isBanner: false,
-                              onPicked: (String uri) =>
-                                  setModalState(() => selectedAvatar = uri),
-                            ),
-                            icon: const Icon(Icons.add_a_photo_outlined,
-                                size: 17, color: Color(0xFF4F46E5)),
-                            label: const Text('Tải avatar lên',
-                                style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: Color(0xFF4F46E5))),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-
-                    // Chọn ảnh bìa đội (Cover Banner)
-                    const Text('Hoặc chọn từ mẫu ảnh bìa có sẵn:',
-                        style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            color: Color(0xFF334155))),
-                    const SizedBox(height: 6),
-                    SizedBox(
-                      height: 44,
-                      child: ListView.separated(
-                        scrollDirection: Axis.horizontal,
-                        itemCount: kTeamBannerPresets.length,
-                        separatorBuilder: (_, __) => const SizedBox(width: 8),
-                        itemBuilder: (BuildContext _, int i) {
-                          final String url = kTeamBannerPresets[i];
-                          final bool isSel = url == selectedBanner;
-                          return GestureDetector(
-                            onTap: () =>
-                                setModalState(() => selectedBanner = url),
-                            child: Container(
-                              width: 72,
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(
-                                  color: isSel
-                                      ? const Color(0xFF4F46E5)
-                                      : const Color(0xFFE2E8F0),
-                                  width: isSel ? 2.5 : 1,
-                                ),
-                              ),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(6),
-                                child: AppNetworkOrBase64Image(
-                                    src: url, fit: BoxFit.cover),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-
-                    // Chọn avatar đội
-                    const Text('Hoặc chọn từ mẫu avatar có sẵn:',
-                        style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            color: Color(0xFF334155))),
-                    const SizedBox(height: 6),
-                    SizedBox(
-                      height: 44,
-                      child: ListView.separated(
-                        scrollDirection: Axis.horizontal,
-                        itemCount: kTeamAvatarPresets.length,
-                        separatorBuilder: (_, __) => const SizedBox(width: 8),
-                        itemBuilder: (BuildContext _, int i) {
-                          final String url = kTeamAvatarPresets[i];
-                          final bool isSel = url == selectedAvatar;
-                          return GestureDetector(
-                            onTap: () =>
-                                setModalState(() => selectedAvatar = url),
-                            child: Container(
-                              width: 44,
-                              height: 44,
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                  color: isSel
-                                      ? const Color(0xFF4F46E5)
-                                      : const Color(0xFFE2E8F0),
-                                  width: isSel ? 2.5 : 1,
-                                ),
-                              ),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(8),
-                                child: AppNetworkOrBase64Image(
-                                    src: url, fit: BoxFit.cover),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-
-                    // Tên đội
-                    TextField(
-                      controller: nameController,
-                      onChanged: (_) => setModalState(() {}),
-                      decoration: const InputDecoration(
-                        labelText: 'Tên đội thi (*)',
-                        hintText: 'Nhập tên đội độc đáo...',
-                        border: OutlineInputBorder(),
-                        contentPadding:
-                            EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-
-                    // Mục tiêu & Giới thiệu
-                    TextField(
-                      controller: descController,
-                      maxLines: 2,
-                      decoration: const InputDecoration(
-                        labelText: 'Mô tả & Định hướng đề tài',
-                        hintText: 'Mục tiêu giải thưởng, ý tưởng dự án...',
-                        border: OutlineInputBorder(),
-                        contentPadding:
-                            EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-
-                    // Kỹ năng cần tuyển
-                    TextField(
-                      controller: skillsController,
-                      decoration: const InputDecoration(
-                        labelText: 'Kỹ năng cần tuyển',
-                        hintText: 'VD: OpenCV, Python, UI/UX, Backend...',
-                        border: OutlineInputBorder(),
-                        contentPadding:
-                            EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-
-                    // Số lượng thành viên
-                    Row(
-                      children: <Widget>[
-                        Expanded(
-                          child: DropdownButtonFormField<int>(
-                            initialValue: minSize,
-                            decoration: const InputDecoration(
-                              labelText: 'Tối thiểu',
-                              border: OutlineInputBorder(),
-                              contentPadding: EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 10),
-                            ),
-                            items: const <DropdownMenuItem<int>>[
-                              DropdownMenuItem<int>(value: 1, child: Text('1')),
-                              DropdownMenuItem<int>(value: 2, child: Text('2')),
-                              DropdownMenuItem<int>(value: 3, child: Text('3')),
-                            ],
-                            onChanged: (int? v) {
-                              if (v != null) {
-                                setModalState(() {
-                                  minSize = v;
-                                  if (maxSize < minSize) maxSize = minSize;
-                                });
-                              }
-                            },
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: DropdownButtonFormField<int>(
-                            initialValue: maxSize,
-                            decoration: const InputDecoration(
-                              labelText: 'Tối đa',
-                              border: OutlineInputBorder(),
-                              contentPadding: EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 10),
-                            ),
-                            items: const <DropdownMenuItem<int>>[
-                              DropdownMenuItem<int>(value: 2, child: Text('2')),
-                              DropdownMenuItem<int>(value: 3, child: Text('3')),
-                              DropdownMenuItem<int>(value: 4, child: Text('4')),
-                              DropdownMenuItem<int>(value: 5, child: Text('5')),
-                            ],
-                            onChanged: (int? v) {
-                              if (v != null) {
-                                setModalState(() {
-                                  maxSize = v;
-                                  if (minSize > maxSize) minSize = maxSize;
-                                });
-                              }
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 18),
-
-                    // CTA Tạo đội
-                    ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF4F46E5),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10)),
-                      ),
-                      onPressed: () async {
-                        final String name = nameController.text.trim();
-                        final CompetitionOption? chosen = competition;
-                        if (chosen == null) {
-                          setModalState(() =>
-                              localError = 'Vui lòng chọn cuộc thi cho đội.');
-                          return;
-                        }
-                        if (name.isEmpty) {
-                          setModalState(
-                              () => localError = 'Vui lòng nhập tên đội.');
-                          return;
-                        }
-                        Navigator.pop(ctx);
-                        final String desc = descController.text.trim();
-                        final String skills = skillsController.text.trim();
-                        final String fullDesc = skills.isNotEmpty
-                            ? (desc.isNotEmpty
-                                ? '$desc (Tuyển: $skills)'
-                                : 'Tuyển: $skills')
-                            : desc;
-
-                        // Show the competition the new team belongs to.
-                        if (chosen.id != _competitionId && !chosen.isPending) {
-                          setState(() {
-                            _competitionId = chosen.id;
-                            _competitionTitle = chosen.title;
-                          });
-                        }
-                        final bool ok = await widget.viewModel.createTeam(
-                          competitionId: chosen.id,
-                          name: name,
-                          description: fullDesc,
-                          minSize: minSize,
-                          maxSize: maxSize,
-                          avatarUrl: selectedAvatar,
-                          bannerImageUrl: selectedBanner,
-                        );
-                        if (ok) {
-                          if (chosen.isPending) {
-                            setState(() => _selectedContext = 'MY_TEAMS');
-                          }
-                          unawaited(widget.viewModel.loadTeams(_competitionId));
-                        }
-                        _showFeedbackSnackBar(
-                          successMsg:
-                              ok ? widget.viewModel.actionFeedback : null,
-                          errorMsg: !ok ? widget.viewModel.actionError : null,
-                        );
-                      },
-                      child: const Text('Tạo Đội Thi',
-                          style: TextStyle(
-                              fontSize: 15, fontWeight: FontWeight.w600)),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
+      viewModel: widget.viewModel,
+      currentCompetitionId: _competitionId,
+      initialCompetition: initialCompetition,
+      onPickCompetition: _showCompetitionPicker,
+      onPickImage: _pickImageSource,
     );
+    if (!mounted || chosen == null) {
+      return;
+    }
+    // Show the competition the new team belongs to.
+    if (chosen.isPending) {
+      setState(() => _selectedContext = 'MY_TEAMS');
+    } else if (chosen.id != _competitionId) {
+      setState(() {
+        _competitionId = chosen.id;
+        _competitionTitle = chosen.title;
+      });
+    }
+    unawaited(widget.viewModel.loadTeams(_competitionId));
+    _showFeedbackSnackBar(successMsg: widget.viewModel.actionFeedback);
   }
 
   // =========================================================================
@@ -1067,516 +506,21 @@ class _TeamListViewState extends State<TeamListView> {
   // 1B. DIALOG CHỈNH SỬA ĐỘI THI (UPDATE)
   // =========================================================================
   void _showEditTeamDialog(TeamModel team) {
-    // Extract base description vs skills
-    String baseDesc = team.description ?? '';
-    String skills = '';
-    if (baseDesc.contains('(Tuyển:')) {
-      final List<String> parts = baseDesc.split('(Tuyển:');
-      baseDesc = parts.first.trim();
-      skills = parts.last.replaceAll(')', '').trim();
-    } else if (baseDesc.startsWith('Tuyển:')) {
-      skills = baseDesc.replaceFirst('Tuyển:', '').trim();
-      baseDesc = '';
-    }
+    unawaited(_openEditTeamSheet(team));
+  }
 
-    final TextEditingController nameController =
-        TextEditingController(text: team.name);
-    final TextEditingController descController =
-        TextEditingController(text: baseDesc);
-    final TextEditingController skillsController =
-        TextEditingController(text: skills);
-    int minSize = team.minSize.clamp(1, 4);
-    int maxSize = team.maxSize.clamp(2, 5);
-    String selectedAvatar = team.avatarImageUrl;
-    String selectedBanner = team.bannerImageUrl;
-    String? localError;
-
-    showModalBottomSheet<void>(
+  Future<void> _openEditTeamSheet(TeamModel team) async {
+    final bool? saved = await TeamFormSheet.showEdit(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (BuildContext ctx) {
-        return StatefulBuilder(
-          builder: (BuildContext context, StateSetter setModalState) {
-            return Padding(
-              padding: EdgeInsets.only(
-                left: 20,
-                right: 20,
-                top: 16,
-                bottom: MediaQuery.of(context).viewInsets.bottom + 24,
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    // Drag Handle
-                    Center(
-                      child: Container(
-                        width: 36,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFD1D5DB),
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: <Widget>[
-                        const Text(
-                          'Chỉnh Sửa Thông Tin Đội',
-                          style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFF0F172A)),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.close_rounded, size: 20),
-                          onPressed: () => Navigator.pop(ctx),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-
-                    if (localError != null)
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        margin: const EdgeInsets.only(bottom: 12),
-                        decoration: BoxDecoration(
-                          color: AppColors.error.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                              color: AppColors.error.withValues(alpha: 0.3)),
-                        ),
-                        child: Text(
-                          localError!,
-                          style: const TextStyle(
-                              color: AppColors.error, fontSize: 13),
-                        ),
-                      ),
-
-                    // Live Header Preview (Banner + Avatar)
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: SizedBox(
-                        height: 100,
-                        child: Stack(
-                          children: <Widget>[
-                            Positioned.fill(
-                              child: AppNetworkOrBase64Image(
-                                src: selectedBanner,
-                                fit: BoxFit.cover,
-                                placeholder: Container(
-                                  color: const Color(0xFF4F46E5),
-                                ),
-                              ),
-                            ),
-                            Container(
-                              color: Colors.black.withValues(alpha: 0.3),
-                            ),
-                            Positioned(
-                              top: 8,
-                              right: 8,
-                              child: InkWell(
-                                onTap: () => _pickImageSource(
-                                  context: context,
-                                  isBanner: true,
-                                  onPicked: (String uri) =>
-                                      setModalState(() => selectedBanner = uri),
-                                ),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8, vertical: 4),
-                                  decoration: BoxDecoration(
-                                    color: Colors.black.withValues(alpha: 0.6),
-                                    borderRadius: BorderRadius.circular(20),
-                                    border: Border.all(
-                                        color: Colors.white.withValues(alpha: 0.4),
-                                        width: 1),
-                                  ),
-                                  child: const Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: <Widget>[
-                                      Icon(Icons.camera_alt_rounded,
-                                          size: 13, color: Colors.white),
-                                      SizedBox(width: 4),
-                                      Text('Đổi ảnh bìa',
-                                          style: TextStyle(
-                                              color: Colors.white,
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w600)),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                            Positioned(
-                              left: 12,
-                              bottom: 12,
-                              child: Row(
-                                children: <Widget>[
-                                  GestureDetector(
-                                    onTap: () => _pickImageSource(
-                                      context: context,
-                                      isBanner: false,
-                                      onPicked: (String uri) =>
-                                          setModalState(() => selectedAvatar = uri),
-                                    ),
-                                    child: Stack(
-                                      children: <Widget>[
-                                        ClipRRect(
-                                          borderRadius: BorderRadius.circular(10),
-                                          child: SizedBox(
-                                            width: 46,
-                                            height: 46,
-                                            child: AppNetworkOrBase64Image(
-                                              src: selectedAvatar,
-                                              fit: BoxFit.cover,
-                                              placeholder: Container(
-                                                  color: const Color(0xFFEEF0FD)),
-                                            ),
-                                          ),
-                                        ),
-                                        Positioned(
-                                          right: 0,
-                                          bottom: 0,
-                                          child: Container(
-                                            padding: const EdgeInsets.all(3),
-                                            decoration: const BoxDecoration(
-                                              color: Color(0xFF4F46E5),
-                                              shape: BoxShape.circle,
-                                            ),
-                                            child: const Icon(
-                                              Icons.camera_alt_rounded,
-                                              size: 10,
-                                              color: Colors.white,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Text(
-                                    nameController.text.trim().isNotEmpty
-                                        ? nameController.text.trim()
-                                        : team.name,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 14.5,
-                                      shadows: <Shadow>[
-                                        Shadow(
-                                            blurRadius: 4, color: Colors.black)
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-
-                    // Hai nút tải ảnh lên trực tiếp từ thư viện / máy ảnh
-                    Row(
-                      children: <Widget>[
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(
-                                  vertical: 9, horizontal: 8),
-                              side: const BorderSide(
-                                  color: Color(0xFF4F46E5), width: 1.2),
-                              shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(8)),
-                            ),
-                            onPressed: () => _pickImageSource(
-                              context: context,
-                              isBanner: true,
-                              onPicked: (String uri) =>
-                                  setModalState(() => selectedBanner = uri),
-                            ),
-                            icon: const Icon(Icons.add_photo_alternate_outlined,
-                                size: 17, color: Color(0xFF4F46E5)),
-                            label: const Text('Tải ảnh bìa lên',
-                                style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: Color(0xFF4F46E5))),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(
-                                  vertical: 9, horizontal: 8),
-                              side: const BorderSide(
-                                  color: Color(0xFF4F46E5), width: 1.2),
-                              shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(8)),
-                            ),
-                            onPressed: () => _pickImageSource(
-                              context: context,
-                              isBanner: false,
-                              onPicked: (String uri) =>
-                                  setModalState(() => selectedAvatar = uri),
-                            ),
-                            icon: const Icon(Icons.add_a_photo_outlined,
-                                size: 17, color: Color(0xFF4F46E5)),
-                            label: const Text('Tải avatar lên',
-                                style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: Color(0xFF4F46E5))),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-
-                    // Chọn ảnh bìa
-                    const Text('Hoặc chọn từ mẫu ảnh bìa có sẵn:',
-                        style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            color: Color(0xFF334155))),
-                    const SizedBox(height: 6),
-                    SizedBox(
-                      height: 44,
-                      child: ListView.separated(
-                        scrollDirection: Axis.horizontal,
-                        itemCount: kTeamBannerPresets.length,
-                        separatorBuilder: (_, __) => const SizedBox(width: 8),
-                        itemBuilder: (BuildContext _, int i) {
-                          final String url = kTeamBannerPresets[i];
-                          final bool isSel = url == selectedBanner;
-                          return GestureDetector(
-                            onTap: () =>
-                                setModalState(() => selectedBanner = url),
-                            child: Container(
-                              width: 72,
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(
-                                  color: isSel
-                                      ? const Color(0xFF4F46E5)
-                                      : const Color(0xFFE2E8F0),
-                                  width: isSel ? 2.5 : 1,
-                                ),
-                              ),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(6),
-                                child: AppNetworkOrBase64Image(
-                                    src: url, fit: BoxFit.cover),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-
-                    // Chọn avatar đội
-                    const Text('Hoặc chọn từ mẫu avatar có sẵn:',
-                        style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            color: Color(0xFF334155))),
-                    const SizedBox(height: 6),
-                    SizedBox(
-                      height: 44,
-                      child: ListView.separated(
-                        scrollDirection: Axis.horizontal,
-                        itemCount: kTeamAvatarPresets.length,
-                        separatorBuilder: (_, __) => const SizedBox(width: 8),
-                        itemBuilder: (BuildContext _, int i) {
-                          final String url = kTeamAvatarPresets[i];
-                          final bool isSel = url == selectedAvatar;
-                          return GestureDetector(
-                            onTap: () =>
-                                setModalState(() => selectedAvatar = url),
-                            child: Container(
-                              width: 44,
-                              height: 44,
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                  color: isSel
-                                      ? const Color(0xFF4F46E5)
-                                      : const Color(0xFFE2E8F0),
-                                  width: isSel ? 2.5 : 1,
-                                ),
-                              ),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(8),
-                                child: AppNetworkOrBase64Image(
-                                    src: url, fit: BoxFit.cover),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-
-                    // Tên đội
-                    TextField(
-                      controller: nameController,
-                      onChanged: (_) => setModalState(() {}),
-                      decoration: const InputDecoration(
-                        labelText: 'Tên đội thi (*)',
-                        border: OutlineInputBorder(),
-                        contentPadding:
-                            EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-
-                    // Mô tả
-                    TextField(
-                      controller: descController,
-                      maxLines: 2,
-                      decoration: const InputDecoration(
-                        labelText: 'Mô tả & Định hướng đề tài',
-                        border: OutlineInputBorder(),
-                        contentPadding:
-                            EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-
-                    // Kỹ năng cần tuyển
-                    TextField(
-                      controller: skillsController,
-                      decoration: const InputDecoration(
-                        labelText: 'Kỹ năng cần tuyển',
-                        hintText: 'VD: OpenCV, Python, UI/UX...',
-                        border: OutlineInputBorder(),
-                        contentPadding:
-                            EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-
-                    // Thành viên min/max
-                    Row(
-                      children: <Widget>[
-                        Expanded(
-                          child: DropdownButtonFormField<int>(
-                            initialValue: minSize,
-                            decoration: const InputDecoration(
-                              labelText: 'Tối thiểu',
-                              border: OutlineInputBorder(),
-                              contentPadding: EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 10),
-                            ),
-                            items: const <DropdownMenuItem<int>>[
-                              DropdownMenuItem<int>(value: 1, child: Text('1')),
-                              DropdownMenuItem<int>(value: 2, child: Text('2')),
-                              DropdownMenuItem<int>(value: 3, child: Text('3')),
-                            ],
-                            onChanged: (int? v) {
-                              if (v != null) {
-                                setModalState(() {
-                                  minSize = v;
-                                  if (maxSize < minSize) maxSize = minSize;
-                                });
-                              }
-                            },
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: DropdownButtonFormField<int>(
-                            initialValue: maxSize,
-                            decoration: const InputDecoration(
-                              labelText: 'Tối đa',
-                              border: OutlineInputBorder(),
-                              contentPadding: EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 10),
-                            ),
-                            items: const <DropdownMenuItem<int>>[
-                              DropdownMenuItem<int>(value: 2, child: Text('2')),
-                              DropdownMenuItem<int>(value: 3, child: Text('3')),
-                              DropdownMenuItem<int>(value: 4, child: Text('4')),
-                              DropdownMenuItem<int>(value: 5, child: Text('5')),
-                            ],
-                            onChanged: (int? v) {
-                              if (v != null) {
-                                setModalState(() {
-                                  maxSize = v;
-                                  if (minSize > maxSize) minSize = maxSize;
-                                });
-                              }
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 18),
-
-                    // CTA Lưu
-                    ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF4F46E5),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10)),
-                      ),
-                      onPressed: () async {
-                        final String name = nameController.text.trim();
-                        if (name.isEmpty) {
-                          setModalState(
-                              () => localError = 'Vui lòng nhập tên đội.');
-                          return;
-                        }
-                        Navigator.pop(ctx);
-                        final String desc = descController.text.trim();
-                        final String skillsText = skillsController.text.trim();
-                        final String fullDesc = skillsText.isNotEmpty
-                            ? (desc.isNotEmpty
-                                ? '$desc (Tuyển: $skillsText)'
-                                : 'Tuyển: $skillsText')
-                            : desc;
-
-                        final bool ok = await widget.viewModel.updateTeam(
-                          teamId: team.id,
-                          competitionId: _competitionId,
-                          name: name,
-                          description: fullDesc,
-                          minSize: minSize,
-                          maxSize: maxSize,
-                          avatarUrl: selectedAvatar,
-                          bannerImageUrl: selectedBanner,
-                        );
-                        _showFeedbackSnackBar(
-                          successMsg:
-                              ok ? widget.viewModel.actionFeedback : null,
-                          errorMsg: !ok ? widget.viewModel.actionError : null,
-                        );
-                      },
-                      child: const Text('Lưu Thay Đổi',
-                          style: TextStyle(
-                              fontSize: 15, fontWeight: FontWeight.w600)),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
+      viewModel: widget.viewModel,
+      team: team,
+      currentCompetitionId: _competitionId,
+      onPickImage: _pickImageSource,
     );
+    if (!mounted || saved != true) {
+      return;
+    }
+    _showFeedbackSnackBar(successMsg: widget.viewModel.actionFeedback);
   }
 
   // =========================================================================
@@ -1684,67 +628,22 @@ class _TeamListViewState extends State<TeamListView> {
   // 2. DIALOG GỬI YÊU CẦU GIA NHẬP (JOIN REQUEST)
   // =========================================================================
   void _showSendJoinRequestDialog(TeamModel team) {
-    final TextEditingController msgController = TextEditingController();
+    unawaited(_openSendJoinRequestDialog(team));
+  }
 
-    showDialog<void>(
+  Future<void> _openSendJoinRequestDialog(TeamModel team) async {
+    final bool? sent = await showDialog<bool>(
       context: context,
-      builder: (BuildContext ctx) {
-        return AlertDialog(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Text('Xin vào đội "${team.name}"',
-              style:
-                  const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              const Text(
-                'Gửi lời nhắn giới thiệu bản thân và kinh nghiệm liên quan đến trưởng đội:',
-                style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: msgController,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  hintText: 'VD: Em có kinh nghiệm OpenCV, muốn tham gia...',
-                  border: OutlineInputBorder(),
-                  contentPadding: EdgeInsets.all(12),
-                ),
-              ),
-            ],
-          ),
-          actions: <Widget>[
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Hủy'),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF4338CA),
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8)),
-              ),
-              onPressed: () async {
-                Navigator.pop(ctx);
-                final bool ok = await widget.viewModel.sendJoinRequest(
-                  teamId: team.id,
-                  message: msgController.text.trim(),
-                  competitionId: _competitionId,
-                );
-                _showFeedbackSnackBar(
-                  successMsg: ok ? widget.viewModel.actionFeedback : null,
-                  errorMsg: !ok ? widget.viewModel.actionError : null,
-                );
-              },
-              child: const Text('Gửi Yêu Cầu'),
-            ),
-          ],
-        );
-      },
+      builder: (BuildContext ctx) => _JoinRequestDialog(
+        team: team,
+        viewModel: widget.viewModel,
+        competitionId: _competitionId,
+      ),
     );
+    if (!mounted || sent != true) {
+      return;
+    }
+    _showFeedbackSnackBar(successMsg: widget.viewModel.actionFeedback);
   }
 
   // =========================================================================
@@ -1754,6 +653,13 @@ class _TeamListViewState extends State<TeamListView> {
     final String? currentUserId = widget.viewModel.currentUserId;
     final bool isLeader = currentUserId != null && team.isLeader(currentUserId);
     final bool isMember = currentUserId != null && team.isMember(currentUserId);
+    final bool canOpenSubmission = widget.onOpenTeamSubmission != null &&
+        (isLeader || isMember) &&
+        !team.isCompetitionPending &&
+        !team.isCompetitionRejected;
+    final String competitionTitle = team.competitionTitle ??
+        widget.viewModel.competitionTitleOf(team.competitionId) ??
+        _competitionTitle;
 
     showModalBottomSheet<void>(
       context: context,
@@ -1888,20 +794,26 @@ class _TeamListViewState extends State<TeamListView> {
                       const Icon(Icons.people_outline_rounded,
                           size: 16, color: Color(0xFF64748B)),
                       const SizedBox(width: 6),
-                      Text(
-                        '${team.slotDisplay} thành viên',
-                        style: const TextStyle(
-                            fontSize: 13, color: Color(0xFF64748B)),
-                      ),
-                      const SizedBox(width: 14),
-                      Text(
-                        'Còn trống: ${team.remainingSlots} slot',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: team.remainingSlots > 0
-                              ? const Color(0xFF4338CA)
-                              : AppColors.error,
+                      Expanded(
+                        child: Wrap(
+                          spacing: 14,
+                          children: <Widget>[
+                            Text(
+                              '${team.slotDisplay} thành viên',
+                              style: const TextStyle(
+                                  fontSize: 13, color: Color(0xFF64748B)),
+                            ),
+                            Text(
+                              'Còn trống: ${team.remainingSlots} slot',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: team.remainingSlots > 0
+                                    ? const Color(0xFF4338CA)
+                                    : AppColors.error,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
@@ -2046,24 +958,69 @@ class _TeamListViewState extends State<TeamListView> {
 
                   const SizedBox(height: 16),
 
-                  if (isLeader) ...<Widget>[
+                  if (canOpenSubmission) ...<Widget>[
                     SizedBox(
                       width: double.infinity,
                       child: ElevatedButton.icon(
+                        key: const Key('team_detail_open_submission'),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF4338CA),
-                          foregroundColor: Colors.white,
+                          backgroundColor: AppColors.primary,
+                          foregroundColor: AppColors.textOnPrimary,
                           shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(10)),
                         ),
                         onPressed: () {
                           Navigator.pop(ctx);
-                          _showLeaderReviewRequestsSheet(team);
+                          widget.onOpenTeamSubmission!(team, competitionTitle);
                         },
-                        icon: const Icon(Icons.manage_accounts_rounded,
-                            size: 18),
-                        label: const Text('Quản lý yêu cầu gia nhập'),
+                        icon: Icon(
+                          isLeader
+                              ? Icons.assignment_turned_in_outlined
+                              : Icons.visibility_outlined,
+                          size: 18,
+                        ),
+                        label: Text(
+                          isLeader ? 'Nộp hồ sơ đội' : 'Xem phiên nộp hồ sơ',
+                        ),
                       ),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+
+                  if (isLeader) ...<Widget>[
+                    SizedBox(
+                      width: double.infinity,
+                      child: canOpenSubmission
+                          ? OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: AppColors.primary,
+                                side: const BorderSide(color: AppColors.primary),
+                                shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10)),
+                              ),
+                              onPressed: () {
+                                Navigator.pop(ctx);
+                                _showLeaderReviewRequestsSheet(team);
+                              },
+                              icon: const Icon(Icons.manage_accounts_rounded,
+                                  size: 18),
+                              label: const Text('Quản lý yêu cầu gia nhập'),
+                            )
+                          : ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppColors.primary,
+                                foregroundColor: AppColors.textOnPrimary,
+                                shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10)),
+                              ),
+                              onPressed: () {
+                                Navigator.pop(ctx);
+                                _showLeaderReviewRequestsSheet(team);
+                              },
+                              icon: const Icon(Icons.manage_accounts_rounded,
+                                  size: 18),
+                              label: const Text('Quản lý yêu cầu gia nhập'),
+                            ),
                     ),
                     const SizedBox(height: 8),
                     SizedBox(
@@ -2167,12 +1124,13 @@ class _TeamListViewState extends State<TeamListView> {
   // 4. BOTTOM SHEET DUYỆT JOIN REQUEST DÀNH CHO TRƯỞNG ĐỘI
   // =========================================================================
   void _showLeaderReviewRequestsSheet(TeamModel team) {
-    widget.viewModel.loadJoinRequests(team.id);
+    widget.viewModel.clearActionStatus();
+    unawaited(widget.viewModel.loadJoinRequests(team.id));
 
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -2190,121 +1148,268 @@ class _TeamListViewState extends State<TeamListView> {
                 .where((JoinRequestModel r) => !r.isPending)
                 .take(10)
                 .toList();
+            final String? actionError = widget.viewModel.actionError;
+            final String? actionFeedback = widget.viewModel.actionFeedback;
 
             return SafeArea(
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Center(
-                      child: Container(
-                        width: 40,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFD1D5DB),
-                          borderRadius: BorderRadius.circular(2),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(context).size.height * 0.8,
+                ),
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Center(
+                        child: Container(
+                          width: 40,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: AppColors.border,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 14),
-                    Text(
-                      'Yêu Cầu Gia Nhập Đội (${pendingRequests.length})',
-                      style: const TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w700,
-                          color: Color(0xFF0F172A)),
-                    ),
-                    const SizedBox(height: 14),
-                    if (pendingRequests.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 24),
-                        child: Center(
-                          child: Text(
-                              handledRequests.isEmpty
-                                  ? 'Chưa có yêu cầu gia nhập nào.'
-                                  : 'Không có yêu cầu nào đang chờ duyệt.',
-                              style: const TextStyle(color: Color(0xFF64748B))),
-                        ),
-                      )
-                    else
-                      ...pendingRequests.map((JoinRequestModel req) {
-                        return Container(
-                          margin: const EdgeInsets.only(bottom: 10),
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF8FAFC),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: const Color(0xFFE2E8F0)),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: Text(
+                              'Yêu Cầu Gia Nhập Đội (${pendingRequests.length})',
+                              style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
                           ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                          IconButton(
+                            key: const Key('join_requests_close'),
+                            icon: const Icon(Icons.close_rounded, size: 20),
+                            tooltip: 'Đóng',
+                            constraints: const BoxConstraints(
+                                minWidth: 48, minHeight: 48),
+                            onPressed: () => Navigator.pop(ctx),
+                          ),
+                        ],
+                      ),
+                      if (actionError != null &&
+                          actionError.isNotEmpty) ...<Widget>[
+                        const SizedBox(height: 8),
+                        Container(
+                          key: const Key('join_requests_error'),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: AppColors.error.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: AppColors.error.withValues(alpha: 0.35),
+                            ),
+                          ),
+                          child: Row(
                             children: <Widget>[
-                              Text((req.applicant?.fullName ?? '').isNotEmpty ? req.applicant!.fullName : 'Sinh viên chưa cập nhật tên',
+                              const Icon(Icons.error_outline,
+                                  color: AppColors.error, size: 18),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  actionError,
                                   style: const TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 14)),
-                              if (req.message != null &&
-                                  req.message!.isNotEmpty) ...<Widget>[
-                                const SizedBox(height: 4),
-                                Text('"${req.message!}"',
-                                    style: const TextStyle(
-                                        fontSize: 12.5,
-                                        fontStyle: FontStyle.italic,
-                                        color: Color(0xFF475569))),
-                              ],
-                              const SizedBox(height: 8),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.end,
-                                children: <Widget>[
-                                  OutlinedButton(
-                                    onPressed: () async {
-                                      await widget.viewModel.reviewJoinRequest(
-                                        teamId: team.id,
-                                        requestId: req.id,
-                                        decision: 'REJECT',
-                                        competitionId: _competitionId,
-                                      );
-                                    },
-                                    child: const Text('Từ chối',
-                                        style: TextStyle(fontSize: 12)),
+                                    color: AppColors.error,
+                                    fontSize: 13,
                                   ),
-                                  const SizedBox(width: 8),
-                                  ElevatedButton(
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: const Color(0xFF4338CA),
-                                      foregroundColor: Colors.white,
-                                    ),
-                                    onPressed: () async {
-                                      await widget.viewModel.reviewJoinRequest(
-                                        teamId: team.id,
-                                        requestId: req.id,
-                                        decision: 'ACCEPT',
-                                        competitionId: _competitionId,
-                                      );
-                                    },
-                                    child: const Text('Chấp nhận',
-                                        style: TextStyle(fontSize: 12)),
-                                  ),
-                                ],
+                                ),
                               ),
                             ],
                           ),
-                        );
-                      }),
-                    if (handledRequests.isNotEmpty) ...<Widget>[
-                      const SizedBox(height: 8),
-                      const Text('Đã xử lý gần đây',
-                          style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: Color(0xFF64748B))),
-                      const SizedBox(height: 6),
-                      ...handledRequests.map(_buildHandledRequestRow),
+                        ),
+                      ] else if (actionFeedback != null &&
+                          actionFeedback.isNotEmpty) ...<Widget>[
+                        const SizedBox(height: 8),
+                        Container(
+                          key: const Key('join_requests_feedback'),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: AppColors.success.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: AppColors.success.withValues(alpha: 0.35),
+                            ),
+                          ),
+                          child: Row(
+                            children: <Widget>[
+                              const Icon(Icons.check_circle_outline,
+                                  color: AppColors.success, size: 18),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  actionFeedback,
+                                  style: const TextStyle(
+                                    color: AppColors.success,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 12),
+                      Flexible(
+                        child: SingleChildScrollView(
+                          key: const Key('join_requests_scroll'),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              if (pendingRequests.isEmpty)
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 24),
+                                  child: Center(
+                                    child: Text(
+                                      handledRequests.isEmpty
+                                          ? 'Chưa có yêu cầu gia nhập nào.'
+                                          : 'Không có yêu cầu nào đang chờ duyệt.',
+                                      style: const TextStyle(
+                                          color: AppColors.textSecondary),
+                                    ),
+                                  ),
+                                )
+                              else
+                                ...pendingRequests.map((JoinRequestModel req) {
+                                  final bool processing = widget.viewModel
+                                      .isRequestProcessing(req.id);
+                                  return Container(
+                                    margin: const EdgeInsets.only(bottom: 10),
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.background,
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                          color: AppColors.border),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: <Widget>[
+                                        Text(
+                                          (req.applicant?.fullName ?? '')
+                                                  .isNotEmpty
+                                              ? req.applicant!.fullName
+                                              : 'Sinh viên chưa cập nhật tên',
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w600,
+                                            fontSize: 14,
+                                            color: AppColors.textPrimary,
+                                          ),
+                                        ),
+                                        if (req.message != null &&
+                                            req.message!
+                                                .isNotEmpty) ...<Widget>[
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            '"${req.message!}"',
+                                            style: const TextStyle(
+                                              fontSize: 12.5,
+                                              fontStyle: FontStyle.italic,
+                                              color: AppColors.textSecondary,
+                                            ),
+                                          ),
+                                        ],
+                                        const SizedBox(height: 8),
+                                        Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.end,
+                                          children: <Widget>[
+                                            if (processing)
+                                              Padding(
+                                                padding: const EdgeInsets.only(
+                                                    right: 10),
+                                                child: SizedBox(
+                                                  key: Key(
+                                                      'request_progress_${req.id}'),
+                                                  width: 16,
+                                                  height: 16,
+                                                  child:
+                                                      const CircularProgressIndicator(
+                                                    strokeWidth: 2,
+                                                  ),
+                                                ),
+                                              ),
+                                            OutlinedButton(
+                                              key: Key(
+                                                  'reject_request_${req.id}'),
+                                              onPressed: processing
+                                                  ? null
+                                                  : () async {
+                                                      await widget.viewModel
+                                                          .reviewJoinRequest(
+                                                        teamId: team.id,
+                                                        requestId: req.id,
+                                                        decision: 'REJECT',
+                                                        competitionId:
+                                                            _competitionId,
+                                                      );
+                                                    },
+                                              child: const Text('Từ chối',
+                                                  style:
+                                                      TextStyle(fontSize: 12)),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            ElevatedButton(
+                                              key: Key(
+                                                  'accept_request_${req.id}'),
+                                              style: ElevatedButton.styleFrom(
+                                                backgroundColor:
+                                                    AppColors.primary,
+                                                foregroundColor:
+                                                    AppColors.textOnPrimary,
+                                              ),
+                                              onPressed: processing
+                                                  ? null
+                                                  : () async {
+                                                      await widget.viewModel
+                                                          .reviewJoinRequest(
+                                                        teamId: team.id,
+                                                        requestId: req.id,
+                                                        decision: 'ACCEPT',
+                                                        competitionId:
+                                                            _competitionId,
+                                                      );
+                                                    },
+                                              child: const Text('Chấp nhận',
+                                                  style:
+                                                      TextStyle(fontSize: 12)),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                }),
+                              if (handledRequests.isNotEmpty) ...<Widget>[
+                                const SizedBox(height: 8),
+                                const Text(
+                                  'Đã xử lý gần đây',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                ...handledRequests.map(_buildHandledRequestRow),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
                     ],
-                  ],
+                  ),
                 ),
               ),
             );
@@ -2465,24 +1570,78 @@ class _TeamListViewState extends State<TeamListView> {
     );
   }
 
+  Future<void> _retryLoad() async {
+    if (_competitionId.isEmpty) {
+      await widget.viewModel.loadCompetitions();
+      final CompetitionOption? first = widget.viewModel.competitions
+          .where((CompetitionOption c) => !c.isPending)
+          .firstOrNull;
+      if (mounted && _competitionId.isEmpty && first != null) {
+        _selectCompetition(first);
+        return;
+      }
+    }
+    await widget.viewModel.loadTeams(_competitionId);
+  }
+
+  Widget _buildErrorState(String message) {
+    return Center(
+      child: SingleChildScrollView(
+        key: const Key('team_list_error_state'),
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const Icon(
+              Icons.error_outline,
+              size: 48,
+              color: AppColors.error,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 13.5,
+                color: AppColors.textSecondary,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 16),
+            ElevatedButton(
+              key: const Key('team_list_retry'),
+              onPressed: () => unawaited(_retryLoad()),
+              child: const Text('Thử lại'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   // =========================================================================
   // 6. MAIN BUILD (PIXEL-PERFECT 1:1 TO IMAGE 0)
   // =========================================================================
   @override
   Widget build(BuildContext context) {
+    final bool canPop = Navigator.canPop(context);
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
         scrolledUnderElevation: 1.0,
-        leading: const BackButton(color: Color(0xFF0F172A)),
-        titleSpacing: 0,
+        automaticallyImplyLeading: false,
+        leading: canPop ? const BackButton(color: AppColors.textPrimary) : null,
+        titleSpacing: canPop ? 0 : 16,
         title: InkWell(
           key: const Key('team_competition_picker'),
           onTap: () async {
             final CompetitionOption? c =
                 await _showCompetitionPicker(allowAll: true);
+            if (!mounted) {
+              return;
+            }
             if (c != null) _selectCompetition(c);
           },
           child: Row(
@@ -2538,20 +1697,34 @@ class _TeamListViewState extends State<TeamListView> {
       body: ListenableBuilder(
         listenable: widget.viewModel,
         builder: (BuildContext context, Widget? child) {
-          if (widget.viewModel.isLoading) {
+          final bool isMyTeams = _selectedContext == 'MY_TEAMS';
+          final List<TeamModel> sourceTeams =
+              isMyTeams ? widget.viewModel.myTeams : widget.viewModel.teams;
+
+          if (widget.viewModel.isLoading && sourceTeams.isEmpty) {
             return const TeamListSkeleton(count: 4);
           }
 
           final String? currentUserId = widget.viewModel.currentUserId;
           final String query = _searchController.text.trim();
 
+          final String? activeError = isMyTeams
+              ? widget.viewModel.myTeamsError
+              : (widget.viewModel.hasError
+                  ? widget.viewModel.errorMessage
+                  : (_competitionId.isEmpty &&
+                          widget.viewModel.competitionsLoaded &&
+                          widget.viewModel.competitions.isEmpty
+                      ? widget.viewModel.competitionsError
+                      : null));
+          final String? activeRefreshError = isMyTeams
+              ? (sourceTeams.isNotEmpty ? widget.viewModel.myTeamsError : null)
+              : (sourceTeams.isNotEmpty ? widget.viewModel.refreshError : null);
+
           // Filtering
           // "Đội của tôi" lists my teams in every competition; "Tìm đội" the chosen one.
-          final List<TeamModel> filteredTeams = (_selectedContext == 'MY_TEAMS'
-                  ? widget.viewModel.myTeams
-                  : widget.viewModel.teams)
-              .where((TeamModel t) {
-
+          final List<TeamModel> filteredTeams =
+              sourceTeams.where((TeamModel t) {
             if (_statusFilter == 'FORMING' && t.isFull) return false;
             if (_statusFilter == 'FULL' && !t.isFull) return false;
 
@@ -2574,53 +1747,66 @@ class _TeamListViewState extends State<TeamListView> {
               // 1. Context Tabs: "Tìm đội" vs "Đội của tôi"
               _buildTopTabBar(),
 
+              if (widget.viewModel.isRefreshing)
+                const LinearProgressIndicator(minHeight: 2),
+
               // 2. Search Box + Filter Button Row
               _buildSearchAndFilterRow(),
 
               // 3. Counter & Sort Row: "X đội đang tuyển" | "Sắp xếp: Mới nhất ∨"
               _buildSummaryAndSortRow(filteredTeams.length),
 
+              if (activeRefreshError != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: RefreshErrorBanner(
+                    message: activeRefreshError,
+                    onRetry: () => unawaited(_retryLoad()),
+                  ),
+                ),
+
               // 4. Main Team List
               Expanded(
-                child: filteredTeams.isEmpty
-                    ? RefreshIndicator(
-                        onRefresh: () =>
-                            widget.viewModel.loadTeams(_competitionId),
-                        color: const Color(0xFF4338CA),
-                        child: ListView(
-                          children: <Widget>[
-                            Padding(
-                              padding: const EdgeInsets.only(top: 60),
-                              child: AppEmptyState(
-                                icon: Icons.groups_outlined,
-                                title: _selectedContext == 'MY_TEAMS'
-                                    ? 'Bạn chưa tham gia đội thi nào'
-                                    : _competitionId.isEmpty
-                                        ? 'Chọn cuộc thi để tìm đội'
-                                        : 'Không tìm thấy đội thi phù hợp',
-                                message: _selectedContext == 'MY_TEAMS'
-                                    ? 'Hãy chuyển sang tab "Tìm đội" để xin vào đội, hoặc tự tạo đội mới.'
-                                    : 'Hãy thử thay đổi từ khóa hoặc đặt lại bộ lọc để tìm kiếm.',
-                              ),
+                child: sourceTeams.isEmpty && activeError != null
+                    ? _buildErrorState(activeError)
+                    : filteredTeams.isEmpty
+                        ? RefreshIndicator(
+                            onRefresh: _retryLoad,
+                            color: AppColors.primary,
+                            child: ListView(
+                              children: <Widget>[
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 60),
+                                  child: AppEmptyState(
+                                    icon: Icons.groups_outlined,
+                                    title: isMyTeams
+                                        ? 'Bạn chưa tham gia đội thi nào'
+                                        : _competitionId.isEmpty
+                                            ? 'Chọn cuộc thi để tìm đội'
+                                            : 'Không tìm thấy đội thi phù hợp',
+                                    message: isMyTeams
+                                        ? 'Hãy chuyển sang tab "Tìm đội" để xin vào đội, hoặc tự tạo đội mới.'
+                                        : 'Hãy thử thay đổi từ khóa hoặc đặt lại bộ lọc để tìm kiếm.',
+                                  ),
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
-                      )
-                    : RefreshIndicator(
-                        onRefresh: () =>
-                            widget.viewModel.loadTeams(_competitionId),
-                        color: const Color(0xFF4338CA),
-                        child: ListView.separated(
-                          padding: const EdgeInsets.only(bottom: 24),
-                          itemCount: filteredTeams.length,
-                          separatorBuilder: (_, __) =>
-                              const SizedBox(height: 6),
-                          itemBuilder: (BuildContext context, int index) {
-                            final TeamModel team = filteredTeams[index];
-                            return _buildApexTeamCard(team, currentUserId, index);
-                          },
-                        ),
-                      ),
+                          )
+                        : RefreshIndicator(
+                            onRefresh: _retryLoad,
+                            color: AppColors.primary,
+                            child: ListView.separated(
+                              padding: const EdgeInsets.only(bottom: 24),
+                              itemCount: filteredTeams.length,
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(height: 6),
+                              itemBuilder: (BuildContext context, int index) {
+                                final TeamModel team = filteredTeams[index];
+                                return _buildApexTeamCard(
+                                    team, currentUserId, index);
+                              },
+                            ),
+                          ),
               ),
             ],
           );
@@ -2787,10 +1973,13 @@ class _TeamListViewState extends State<TeamListView> {
 
   /// 3. Summary & Sort Row: "3 đội đang tuyển" | "Sắp xếp: Mới nhất ∨"
   Widget _buildSummaryAndSortRow(int count) {
-    return Padding(
+    return Container(
+      width: double.infinity,
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        spacing: 12,
+        runSpacing: 4,
         children: <Widget>[
           Text(
             '$count đội đang tuyển',
@@ -2906,28 +2095,16 @@ class _TeamListViewState extends State<TeamListView> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        Row(
-                          children: <Widget>[
-                            Flexible(
-                              child: Text(
-                                team.name,
-                                style: const TextStyle(
-                                  fontSize: 15.5,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: -0.3,
-                                  color: Color(0xFF0F172A),
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            const Icon(
-                              Icons.verified_rounded,
-                              size: 14,
-                              color: Color(0xFF4F46E5),
-                            ),
-                          ],
+                        Text(
+                          team.name,
+                          style: const TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.3,
+                            color: AppColors.textPrimary,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                         const SizedBox(height: 2),
                         Text(
@@ -2998,129 +2175,137 @@ class _TeamListViewState extends State<TeamListView> {
                           ),
                         ),
                   const SizedBox(width: 4),
-                  PopupMenuButton<String>(
-                    icon: const Icon(Icons.more_vert_rounded,
-                        size: 20, color: Color(0xFF94A3B8)),
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
-                    onSelected: (String action) {
-                      switch (action) {
-                        case 'EDIT':
-                          _showEditTeamDialog(team);
-                          break;
-                        case 'MANAGE':
-                          _showLeaderReviewRequestsSheet(team);
-                          break;
-                        case 'DELETE':
-                          _confirmDeleteTeam(team);
-                          break;
-                        case 'LEAVE':
-                          _confirmLeaveTeam(team);
-                          break;
-                        case 'DETAIL':
-                          _showTeamDetailSheet(team);
-                          break;
-                        case 'JOIN':
-                          _showSendJoinRequestDialog(team);
-                          break;
-                      }
-                    },
-                    itemBuilder: (BuildContext context) =>
-                        <PopupMenuEntry<String>>[
-                      if (isLeader) ...<PopupMenuEntry<String>>[
-                        const PopupMenuItem<String>(
-                          value: 'EDIT',
-                          child: Row(
-                            children: <Widget>[
-                              Icon(Icons.edit_outlined,
-                                  size: 18, color: Color(0xFF4F46E5)),
-                              SizedBox(width: 8),
-                              Text('Chỉnh sửa đội',
-                                  style: TextStyle(fontSize: 13)),
-                            ],
-                          ),
-                        ),
-                        const PopupMenuItem<String>(
-                          value: 'MANAGE',
-                          child: Row(
-                            children: <Widget>[
-                              Icon(Icons.manage_accounts_outlined,
-                                  size: 18, color: Color(0xFF4F46E5)),
-                              SizedBox(width: 8),
-                              Text('Duyệt thành viên',
-                                  style: TextStyle(fontSize: 13)),
-                            ],
-                          ),
-                        ),
-                        const PopupMenuDivider(),
-                        const PopupMenuItem<String>(
-                          value: 'DELETE',
-                          child: Row(
-                            children: <Widget>[
-                              Icon(Icons.delete_outline_rounded,
-                                  size: 18, color: AppColors.error),
-                              SizedBox(width: 8),
-                              Text('Giải tán đội',
-                                  style: TextStyle(
-                                      fontSize: 13, color: AppColors.error)),
-                            ],
-                          ),
-                        ),
-                      ] else if (isMember) ...<PopupMenuEntry<String>>[
-                        const PopupMenuItem<String>(
-                          value: 'DETAIL',
-                          child: Row(
-                            children: <Widget>[
-                              Icon(Icons.info_outline_rounded,
-                                  size: 18, color: Color(0xFF4F46E5)),
-                              SizedBox(width: 8),
-                              Text('Xem chi tiết',
-                                  style: TextStyle(fontSize: 13)),
-                            ],
-                          ),
-                        ),
-                        const PopupMenuDivider(),
-                        const PopupMenuItem<String>(
-                          value: 'LEAVE',
-                          child: Row(
-                            children: <Widget>[
-                              Icon(Icons.exit_to_app_rounded,
-                                  size: 18, color: AppColors.error),
-                              SizedBox(width: 8),
-                              Text('Rời đội',
-                                  style: TextStyle(
-                                      fontSize: 13, color: AppColors.error)),
-                            ],
-                          ),
-                        ),
-                      ] else ...<PopupMenuEntry<String>>[
-                        const PopupMenuItem<String>(
-                          value: 'DETAIL',
-                          child: Row(
-                            children: <Widget>[
-                              Icon(Icons.info_outline_rounded,
-                                  size: 18, color: Color(0xFF4F46E5)),
-                              SizedBox(width: 8),
-                              Text('Xem chi tiết',
-                                  style: TextStyle(fontSize: 13)),
-                            ],
-                          ),
-                        ),
-                        if (!team.isFull)
+                  SizedBox(
+                    width: 48,
+                    height: 48,
+                    child: PopupMenuButton<String>(
+                      key: Key('team_card_menu_${team.id}'),
+                      tooltip: 'Tùy chọn đội',
+                      icon: const Icon(Icons.more_vert_rounded,
+                          size: 20, color: AppColors.textMuted),
+                      padding: EdgeInsets.zero,
+                      style: IconButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                      ),
+                      onSelected: (String action) {
+                        switch (action) {
+                          case 'EDIT':
+                            _showEditTeamDialog(team);
+                            break;
+                          case 'MANAGE':
+                            _showLeaderReviewRequestsSheet(team);
+                            break;
+                          case 'DELETE':
+                            _confirmDeleteTeam(team);
+                            break;
+                          case 'LEAVE':
+                            _confirmLeaveTeam(team);
+                            break;
+                          case 'DETAIL':
+                            _showTeamDetailSheet(team);
+                            break;
+                          case 'JOIN':
+                            _showSendJoinRequestDialog(team);
+                            break;
+                        }
+                      },
+                      itemBuilder: (BuildContext context) =>
+                          <PopupMenuEntry<String>>[
+                        if (isLeader) ...<PopupMenuEntry<String>>[
                           const PopupMenuItem<String>(
-                            value: 'JOIN',
+                            value: 'EDIT',
                             child: Row(
                               children: <Widget>[
-                                Icon(Icons.person_add_alt_1_outlined,
-                                    size: 18, color: Color(0xFF16A34A)),
+                                Icon(Icons.edit_outlined,
+                                    size: 18, color: Color(0xFF4F46E5)),
                                 SizedBox(width: 8),
-                                Text('Xin vào đội',
+                                Text('Chỉnh sửa đội',
                                     style: TextStyle(fontSize: 13)),
                               ],
                             ),
                           ),
+                          const PopupMenuItem<String>(
+                            value: 'MANAGE',
+                            child: Row(
+                              children: <Widget>[
+                                Icon(Icons.manage_accounts_outlined,
+                                    size: 18, color: Color(0xFF4F46E5)),
+                                SizedBox(width: 8),
+                                Text('Duyệt thành viên',
+                                    style: TextStyle(fontSize: 13)),
+                              ],
+                            ),
+                          ),
+                          const PopupMenuDivider(),
+                          const PopupMenuItem<String>(
+                            value: 'DELETE',
+                            child: Row(
+                              children: <Widget>[
+                                Icon(Icons.delete_outline_rounded,
+                                    size: 18, color: AppColors.error),
+                                SizedBox(width: 8),
+                                Text('Giải tán đội',
+                                    style: TextStyle(
+                                        fontSize: 13, color: AppColors.error)),
+                              ],
+                            ),
+                          ),
+                        ] else if (isMember) ...<PopupMenuEntry<String>>[
+                          const PopupMenuItem<String>(
+                            value: 'DETAIL',
+                            child: Row(
+                              children: <Widget>[
+                                Icon(Icons.info_outline_rounded,
+                                    size: 18, color: Color(0xFF4F46E5)),
+                                SizedBox(width: 8),
+                                Text('Xem chi tiết',
+                                    style: TextStyle(fontSize: 13)),
+                              ],
+                            ),
+                          ),
+                          const PopupMenuDivider(),
+                          const PopupMenuItem<String>(
+                            value: 'LEAVE',
+                            child: Row(
+                              children: <Widget>[
+                                Icon(Icons.exit_to_app_rounded,
+                                    size: 18, color: AppColors.error),
+                                SizedBox(width: 8),
+                                Text('Rời đội',
+                                    style: TextStyle(
+                                        fontSize: 13, color: AppColors.error)),
+                              ],
+                            ),
+                          ),
+                        ] else ...<PopupMenuEntry<String>>[
+                          const PopupMenuItem<String>(
+                            value: 'DETAIL',
+                            child: Row(
+                              children: <Widget>[
+                                Icon(Icons.info_outline_rounded,
+                                    size: 18, color: Color(0xFF4F46E5)),
+                                SizedBox(width: 8),
+                                Text('Xem chi tiết',
+                                    style: TextStyle(fontSize: 13)),
+                              ],
+                            ),
+                          ),
+                          if (!team.isFull)
+                            const PopupMenuItem<String>(
+                              value: 'JOIN',
+                              child: Row(
+                                children: <Widget>[
+                                  Icon(Icons.person_add_alt_1_outlined,
+                                      size: 18, color: Color(0xFF16A34A)),
+                                  SizedBox(width: 8),
+                                  Text('Xin vào đội',
+                                      style: TextStyle(fontSize: 13)),
+                                ],
+                              ),
+                            ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ],
               ),
@@ -3323,6 +2508,154 @@ class _TeamListViewState extends State<TeamListView> {
           style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
         ),
       ),
+    );
+  }
+}
+
+/// Dialog for sending a join request while keeping typed text on failure and
+/// disposing its controller only after the closing animation finishes.
+class _JoinRequestDialog extends StatefulWidget {
+  final TeamModel team;
+  final TeamViewModel viewModel;
+  final String competitionId;
+
+  const _JoinRequestDialog({
+    required this.team,
+    required this.viewModel,
+    required this.competitionId,
+  });
+
+  @override
+  State<_JoinRequestDialog> createState() => _JoinRequestDialogState();
+}
+
+class _JoinRequestDialogState extends State<_JoinRequestDialog> {
+  final TextEditingController _msgController = TextEditingController();
+  bool _sending = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _msgController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    setState(() {
+      _sending = true;
+      _error = null;
+    });
+    final bool ok = await widget.viewModel.sendJoinRequest(
+      teamId: widget.team.id,
+      message: _msgController.text.trim(),
+      competitionId: widget.competitionId,
+    );
+    if (!mounted) {
+      return;
+    }
+    if (!ok) {
+      setState(() {
+        _sending = false;
+        _error = widget.viewModel.actionError ??
+            'Không thể gửi yêu cầu. Vui lòng thử lại.';
+      });
+      return;
+    }
+    Navigator.pop(context, true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: Text(
+        'Xin vào đội "${widget.team.name}"',
+        style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            const Text(
+              'Gửi lời nhắn giới thiệu bản thân và kinh nghiệm liên quan đến trưởng đội:',
+              style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const Key('join_request_message'),
+              controller: _msgController,
+              enabled: !_sending,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                hintText: 'VD: Em có kinh nghiệm OpenCV, muốn tham gia...',
+                border: OutlineInputBorder(),
+                contentPadding: EdgeInsets.all(12),
+              ),
+            ),
+            if (_error != null) ...<Widget>[
+              const SizedBox(height: 10),
+              Container(
+                key: const Key('join_request_error'),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.error.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                      color: AppColors.error.withValues(alpha: 0.3)),
+                ),
+                child: Row(
+                  children: <Widget>[
+                    const Icon(Icons.error_outline,
+                        color: AppColors.error, size: 18),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _error!,
+                        style: const TextStyle(
+                            color: AppColors.error, fontSize: 13),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: _sending ? null : () => Navigator.pop(context),
+          child: const Text('Hủy'),
+        ),
+        ElevatedButton(
+          key: const Key('join_request_submit'),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.primary,
+            foregroundColor: AppColors.textOnPrimary,
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          ),
+          onPressed: _sending ? null : _submit,
+          child: _sending
+              ? const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: AppColors.textOnPrimary,
+                      ),
+                    ),
+                    SizedBox(width: 8),
+                    Text('Đang gửi...'),
+                  ],
+                )
+              : const Text('Gửi Yêu Cầu'),
+        ),
+      ],
     );
   }
 }

@@ -121,8 +121,8 @@ class OpportunityModel {
   String get applyModeDisplay =>
       isExternal ? 'ĐĂNG KÝ TẠI NGUỒN' : 'NỘP TRỰC TUYẾN';
 
-  /// Reward or award amount display for card badges (Figma Node 202:5568)
-  String get reward {
+  /// Reward or award amount display when known from tags or funding level; null when unknown.
+  String? get reward {
     for (final String t in tags) {
       if (t.contains('triệu') ||
           t.contains('tỷ') ||
@@ -136,14 +136,14 @@ class OpportunityModel {
     if (fundingLevel != null && fundingLevel!.isNotEmpty) {
       switch (fundingLevel!.toUpperCase()) {
         case 'FULL':
-          return 'Toàn phần 100%';
+          return 'Toàn phần';
         case 'PARTIAL':
-          return 'Bán phần 50%';
+          return 'Bán phần';
         default:
           return fundingLevel!;
       }
     }
-    return isScholarship ? '30.000.000 đ / suất' : 'Giải thưởng hấp dẫn';
+    return null;
   }
 
   static const List<String> _aiPool = <String>[

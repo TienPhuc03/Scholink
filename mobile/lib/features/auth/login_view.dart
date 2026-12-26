@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
 import 'login_viewmodel.dart';
@@ -34,7 +35,6 @@ class _LoginViewState extends State<LoginView> {
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
   bool _obscurePassword = true;
-  bool _rememberMe = true;
   bool _showDemoQuickFill = false;
 
   @override
@@ -45,6 +45,7 @@ class _LoginViewState extends State<LoginView> {
   }
 
   Future<void> _handleLogin() async {
+    if (widget.viewModel.isLoading) return;
     final String email = _emailController.text.trim();
     final String password = _passwordController.text;
 
@@ -179,10 +180,12 @@ class _LoginViewState extends State<LoginView> {
 
                         // SRS AUTH-01: Guest Mode CTA
                         _buildGuestModeCTA(),
-                        const SizedBox(height: 16),
 
-                        // Discreet Developer/Testing Helper
-                        _buildDemoAccountsSection(),
+                        if (kDebugMode) ...<Widget>[
+                          const SizedBox(height: 16),
+                          // Discreet Developer/Testing Helper
+                          _buildDemoAccountsSection(),
+                        ],
                       ],
                     );
                   },
@@ -263,17 +266,6 @@ class _LoginViewState extends State<LoginView> {
                 ],
               ),
             ],
-          ),
-
-          // Action Bell Icon
-          IconButton(
-            onPressed: () {},
-            icon: const Icon(
-              Icons.notifications_none_rounded,
-              color: AppColors.textPrimary,
-              size: 22,
-            ),
-            splashRadius: 22,
           ),
         ],
       ),
@@ -390,7 +382,7 @@ class _LoginViewState extends State<LoginView> {
           controller: _passwordController,
           obscureText: _obscurePassword,
           textInputAction: TextInputAction.done,
-          onSubmitted: (_) => _handleLogin(),
+          onSubmitted: isLoading ? null : (_) => _handleLogin(),
           style: const TextStyle(
             fontSize: 13,
             color: AppColors.textPrimary,
@@ -403,6 +395,8 @@ class _LoginViewState extends State<LoginView> {
               size: 18,
             ),
             suffixIcon: IconButton(
+              tooltip: _obscurePassword ? 'Hiện mật khẩu' : 'Ẩn mật khẩu',
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
               icon: Icon(
                 _obscurePassword
                     ? Icons.visibility_off_outlined
@@ -420,70 +414,23 @@ class _LoginViewState extends State<LoginView> {
         ),
         const SizedBox(height: 10),
 
-        // Figma Node 202:5547 - Remember me & Forgot Password
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: <Widget>[
-            // Remember me checkbox
-            Flexible(
-              child: InkWell(
-                borderRadius: BorderRadius.circular(4),
-                onTap: () {
-                  setState(() {
-                    _rememberMe = !_rememberMe;
-                  });
+        // Forgot Password
+        Align(
+          alignment: Alignment.centerRight,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(4),
+            onTap: widget.onForgotPassword ??
+                () {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                          'Tính năng khôi phục mật khẩu qua OTP (FR-AUTH-03)'),
+                    ),
+                  );
                 },
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4.0),
-                  child: Row(
-                    children: <Widget>[
-                      SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: Checkbox(
-                          value: _rememberMe,
-                          activeColor: AppColors.primary,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          side: const BorderSide(
-                              color: AppColors.border, width: 1.2),
-                          onChanged: (bool? val) {
-                            setState(() {
-                              _rememberMe = val ?? false;
-                            });
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 7),
-                      const Flexible(
-                        child: Text(
-                          'Ghi nhớ đăng nhập',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-
-            // Forgot password link
-            InkWell(
-              onTap: widget.onForgotPassword ??
-                  () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                            'Tính năng khôi phục mật khẩu qua OTP (FR-AUTH-03)'),
-                      ),
-                    );
-                  },
-              child: const Text(
+            child: const Padding(
+              padding: EdgeInsets.symmetric(vertical: 6.0, horizontal: 4.0),
+              child: Text(
                 'Quên mật khẩu?',
                 style: TextStyle(
                   fontSize: 11.5,
@@ -492,7 +439,7 @@ class _LoginViewState extends State<LoginView> {
                 ),
               ),
             ),
-          ],
+          ),
         ),
 
         // Error message banner if any

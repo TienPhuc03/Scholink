@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
 import '../auth/widgets/auth_widgets.dart';
+import '../team/team_model.dart';
 import 'application_model.dart';
 import 'team_submission_model.dart';
 import 'team_submission_viewmodel.dart';
@@ -369,6 +370,20 @@ class _TeamSubmissionViewState extends State<TeamSubmissionView> {
     );
   }
 
+  String _memberName(String studentId) {
+    if (studentId == vm.userId) return 'Bạn';
+    final List<TeamMemberModel> members =
+        vm.team?.members ?? const <TeamMemberModel>[];
+    for (final TeamMemberModel member in members) {
+      if (member.studentId == studentId) {
+        final String? name = member.fullName?.trim();
+        if (name != null && name.isNotEmpty) return name;
+        break;
+      }
+    }
+    return 'Thành viên';
+  }
+
   Widget _buildMembers(TeamSubmissionStatus s) {
     final DateTime now = vm.now;
     final int ready = s.members
@@ -424,7 +439,7 @@ class _TeamSubmissionViewState extends State<TeamSubmissionView> {
                             Expanded(
                               child: Text(
                                 <String>[
-                                  isMe ? 'Bạn' : m,
+                                  _memberName(m),
                                   if (isLeader) '(trưởng đội)',
                                 ].join(' '),
                                 style: const TextStyle(
@@ -501,7 +516,7 @@ class _TeamSubmissionViewState extends State<TeamSubmissionView> {
     final bool allReady = s.allReady(now);
     return SectionCard(
       icon: Icons.checklist_rtl_rounded,
-      title: 'Tổng hợp hồ sơ nộp đội (Fencing Token #${s.fencingToken})',
+      title: 'Tổng hợp hồ sơ nộp đội',
       trailing: Pill(
         text: allReady ? 'SẴN SÀNG NỘP' : 'CHỜ THÀNH VIÊN',
         color: allReady ? AppColors.success : AppColors.warning,
@@ -509,19 +524,11 @@ class _TeamSubmissionViewState extends State<TeamSubmissionView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          _summaryRow('Mã giữ chỗ (Reservation):',
-              s.reservationId.isNotEmpty ? s.reservationId : 'Chưa cấp'),
-          const SizedBox(height: 4),
-          _summaryRow(
-              'Fencing Token:', '#${s.fencingToken} (Bảo vệ tính toàn vẹn)'),
-          const SizedBox(height: 4),
-          _summaryRow('Phiên bản đội hình:', 'v${s.rosterVersion}'),
-          const SizedBox(height: 4),
           _summaryRow('Quy mô đội:',
               '${s.members.length} người (Min: ${vm.team?.minSize ?? 1}, Max: ${vm.team?.maxSize ?? 5})'),
           const Divider(height: 16),
           const Text(
-            'Danh sách ID đồng ý đã chốt (Member Consents):',
+            'Trạng thái xác nhận thành viên:',
             style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
@@ -546,55 +553,30 @@ class _TeamSubmissionViewState extends State<TeamSubmissionView> {
                             ? AppColors.borderLight
                             : AppColors.warning.withValues(alpha: 0.3)),
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Row(
                     children: <Widget>[
-                      Row(
-                        children: <Widget>[
-                          Icon(
-                              isReady
-                                  ? Icons.check_circle_outline
-                                  : Icons.pending_outlined,
-                              size: 15,
-                              color: isReady
-                                  ? AppColors.success
-                                  : AppColors.warning),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              m == vm.userId ? 'Bạn ($m)' : m,
-                              style: const TextStyle(
-                                  fontSize: 13, fontWeight: FontWeight.w500),
-                            ),
-                          ),
-                          Text(
-                            isReady
-                                ? 'Profile v${c.profileVersion}'
-                                : 'Chưa có consent',
-                            style: const TextStyle(
-                                fontSize: 11, color: AppColors.textSecondary),
-                          ),
-                        ],
+                      Icon(
+                          isReady
+                              ? Icons.check_circle_outline
+                              : Icons.pending_outlined,
+                          size: 15,
+                          color:
+                              isReady ? AppColors.success : AppColors.warning),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          _memberName(m),
+                          style: const TextStyle(
+                              fontSize: 13, fontWeight: FontWeight.w500),
+                        ),
                       ),
-                      if (isReady) ...<Widget>[
-                        const SizedBox(height: 4),
-                        Text('• Consent ID: ${c.identityConsentId}',
-                            style: const TextStyle(
-                                fontSize: 11,
-                                fontFamily: 'monospace',
-                                color: AppColors.textSecondary)),
-                        Text('• Preview ID: ${c.previewId}',
-                            style: const TextStyle(
-                                fontSize: 11,
-                                fontFamily: 'monospace',
-                                color: AppColors.textSecondary)),
-                        Text(
-                            '• Hash: ${c.payloadHash.length > 16 ? '${c.payloadHash.substring(0, 16)}...' : c.payloadHash}',
-                            style: const TextStyle(
-                                fontSize: 11,
-                                fontFamily: 'monospace',
-                                color: AppColors.textSecondary)),
-                      ],
+                      Text(
+                        isReady
+                            ? 'Hồ sơ v${c.profileVersion}'
+                            : 'Chưa xác nhận',
+                        style: const TextStyle(
+                            fontSize: 11, color: AppColors.textSecondary),
+                      ),
                     ],
                   ),
                 );
@@ -609,6 +591,77 @@ class _TeamSubmissionViewState extends State<TeamSubmissionView> {
                   fontSize: 12, color: AppColors.warning, height: 1.3),
             ),
           ],
+          // The card paints its own background, which would hide the tile's tap ripple.
+          Material(
+            type: MaterialType.transparency,
+            child: Theme(
+              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+              child: ExpansionTile(
+                key: const Key('team_technical_details'),
+                tilePadding: EdgeInsets.zero,
+                title: const Text(
+                  'Chi tiết kỹ thuật',
+                  style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                ),
+                children: <Widget>[
+                  _summaryRow(
+                    'Mã giữ chỗ (Reservation):',
+                    s.reservationId.isNotEmpty ? s.reservationId : 'Chưa cấp',
+                  ),
+                  const SizedBox(height: 4),
+                  _summaryRow('Fencing Token:', '#${s.fencingToken}'),
+                  const SizedBox(height: 4),
+                  _summaryRow('Phiên bản đội hình:', 'v${s.rosterVersion}'),
+                  for (final String m in s.members)
+                    if (s.consentOf(m) != null &&
+                        s.consentOf(m)!.isUsableAt(now)) ...<Widget>[
+                      const Divider(height: 12),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          _memberName(m),
+                          style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textPrimary),
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          '• Consent ID: ${s.consentOf(m)!.identityConsentId}',
+                          style: const TextStyle(
+                              fontSize: 11,
+                              fontFamily: 'monospace',
+                              color: AppColors.textSecondary),
+                        ),
+                      ),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          '• Preview ID: ${s.consentOf(m)!.previewId}',
+                          style: const TextStyle(
+                              fontSize: 11,
+                              fontFamily: 'monospace',
+                              color: AppColors.textSecondary),
+                        ),
+                      ),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          '• Hash: ${s.consentOf(m)!.payloadHash.length > 16 ? '${s.consentOf(m)!.payloadHash.substring(0, 16)}...' : s.consentOf(m)!.payloadHash}',
+                          style: const TextStyle(
+                              fontSize: 11,
+                              fontFamily: 'monospace',
+                              color: AppColors.textSecondary),
+                        ),
+                      ),
+                    ],
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );

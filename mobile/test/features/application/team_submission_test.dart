@@ -381,9 +381,24 @@ void main() {
     });
 
     testWidgets(
-        'displays roster version, min/max team size, and leader summary with fencing token',
+        'displays roster version, min/max team size, member names and collapsed technical details',
         (WidgetTester tester) async {
       final TeamHarness h = TeamHarness();
+      h.api.reply(ApiEndpoints.teamDetail(teamId), <String, dynamic>{
+        ...teamJson(),
+        'members': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'studentId': leader,
+            'role': 'LEADER',
+            'fullName': 'Nguyễn Minh An',
+          },
+          <String, dynamic>{
+            'studentId': member,
+            'role': 'MEMBER',
+            'fullName': 'Trần Thảo Vy',
+          },
+        ],
+      });
       final DateTime at = DateTime.now();
       h.api.reply(
           ApiEndpoints.teamSubmission(teamId),
@@ -395,16 +410,42 @@ void main() {
 
       expect(find.textContaining('Roster v2'), findsOneWidget);
       expect(find.textContaining('Min: 2, Max: 4'), findsWidgets);
-      expect(find.text('Tổng hợp hồ sơ nộp đội (Fencing Token #3)'),
-          findsOneWidget);
-      expect(find.textContaining('#3 (Bảo vệ tính toàn vẹn)'), findsOneWidget);
+      expect(find.text('Tổng hợp hồ sơ nộp đội'), findsOneWidget);
+      expect(find.text('Trần Thảo Vy'), findsWidgets);
+      expect(find.text(member), findsNothing);
       expect(find.text('SẴN SÀNG NỘP'), findsOneWidget);
+
+      // Technical fields are collapsed under "Chi tiết kỹ thuật" by default.
+      expect(find.text('Chi tiết kỹ thuật'), findsOneWidget);
+      expect(find.text('#3'), findsNothing);
+      expect(find.text('res_1'), findsNothing);
+      expect(find.textContaining('prv_$leader'), findsNothing);
+
+      await tester.ensureVisible(find.text('Chi tiết kỹ thuật'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Chi tiết kỹ thuật'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('#3'), findsOneWidget);
+      expect(find.text('res_1'), findsOneWidget);
+      expect(find.textContaining('prv_$leader'), findsOneWidget);
 
       final ElevatedButton submit = tester.widget<ElevatedButton>(
           find.descendant(
               of: find.byKey(const Key('team_submit')),
               matching: find.byType(ElevatedButton)));
       expect(submit.onPressed, isNotNull);
+    });
+
+    testWidgets(
+        'falls back to "Thành viên" when a loaded teammate has no fullName',
+        (WidgetTester tester) async {
+      final TeamHarness h = TeamHarness();
+      h.api.reply(ApiEndpoints.teamSubmission(teamId), statusJson());
+      await pumpView(tester, h);
+
+      expect(find.text('Thành viên'), findsWidgets);
+      expect(find.text(member), findsNothing);
     });
 
     testWidgets('shows stale consent warning and explicit action needed',

@@ -35,14 +35,6 @@ class OpportunityCard extends StatelessWidget {
 
   String _getBannerImageUrl() => item.bannerImageUrl;
 
-  int _getInterestedCount() {
-    return (item.title.hashCode.abs() % 45) + 20;
-  }
-
-  int _getSubmittedCount() {
-    return (item.title.hashCode.abs() % 15) + 6;
-  }
-
   @override
   Widget build(BuildContext context) {
     final DeadlineInfo deadline = item.deadlineInfo;
@@ -62,8 +54,7 @@ class OpportunityCard extends StatelessWidget {
         '${deadline.isExpired ? 'đã hết hạn' : deadline.isDueToday ? 'hết hạn hôm nay' : 'còn ${deadline.remainingDays} ngày'}';
 
     final String imageUrl = _getBannerImageUrl();
-    final int interestedCount = _getInterestedCount();
-    final int submittedCount = _getSubmittedCount();
+    final String? rewardText = item.reward;
 
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
@@ -160,28 +151,16 @@ class OpportunityCard extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: <Widget>[
-                            Row(
-                              children: <Widget>[
-                                Flexible(
-                                  child: Text(
-                                    item.organizerName,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: Color(0xFF0F172A),
-                                      letterSpacing: -0.1,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 3.5),
-                                const Icon(
-                                  Icons.verified_rounded,
-                                  size: 13.5,
-                                  color: Color(0xFF4F46E5),
-                                ),
-                              ],
+                            Text(
+                              item.organizerName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF0F172A),
+                                letterSpacing: -0.1,
+                              ),
                             ),
                             const SizedBox(height: 1.5),
                             Text(
@@ -198,12 +177,13 @@ class OpportunityCard extends StatelessWidget {
                         ),
                       ),
 
-                      // Bookmark Action with Tooltip
+                      // Bookmark Action with Tooltip and 48dp touch target
                       IconButton(
-                        tooltip: 'Lưu ${item.title}',
-                        padding: EdgeInsets.zero,
+                        tooltip: item.isBookmarked
+                            ? 'Bỏ lưu ${item.title}'
+                            : 'Lưu ${item.title}',
                         constraints:
-                            const BoxConstraints(minWidth: 28, minHeight: 28),
+                            const BoxConstraints(minWidth: 48, minHeight: 48),
                         icon: Icon(
                           item.isBookmarked
                               ? Icons.bookmark_rounded
@@ -211,22 +191,9 @@ class OpportunityCard extends StatelessWidget {
                           color: item.isBookmarked
                               ? const Color(0xFF4F46E5)
                               : const Color(0xFF64748B),
-                          size: 18,
+                          size: 20,
                         ),
                         onPressed: onBookmarkTap,
-                      ),
-
-                      // More Action
-                      IconButton(
-                        padding: EdgeInsets.zero,
-                        constraints:
-                            const BoxConstraints(minWidth: 28, minHeight: 28),
-                        icon: const Icon(
-                          Icons.more_horiz_rounded,
-                          color: Color(0xFF64748B),
-                          size: 18,
-                        ),
-                        onPressed: () {},
                       ),
                     ],
                   ),
@@ -443,36 +410,13 @@ class OpportunityCard extends StatelessWidget {
                     ),
                   ),
 
-                  // 6. Footer: Social Engagement Info & "Xem chi tiết →" Pill CTA
+                  // 6. Footer: Real reward (when known) & "Xem chi tiết →" Pill CTA
                   Padding(
                     padding: const EdgeInsets.only(top: 8.0),
                     child: Builder(
                       builder: (BuildContext context) {
                         final bool isLargeText =
                             MediaQuery.textScalerOf(context).scale(1.0) > 1.25;
-
-                        final Widget socialInfo = Row(
-                          children: <Widget>[
-                            const Icon(
-                              Icons.people_outline_rounded,
-                              size: 14,
-                              color: Color(0xFF4F46E5),
-                            ),
-                            const SizedBox(width: 4),
-                            Expanded(
-                              child: Text(
-                                '$interestedCount sinh viên quan tâm • $submittedCount đã nộp',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  color: Color(0xFF475569),
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ),
-                          ],
-                        );
 
                         final Widget ctaButton = BouncingWidget(
                           onTap: onTap,
@@ -496,11 +440,41 @@ class OpportunityCard extends StatelessWidget {
                           ),
                         );
 
+                        if (rewardText == null) {
+                          return Align(
+                            alignment: Alignment.centerRight,
+                            child: ctaButton,
+                          );
+                        }
+
+                        final Widget rewardInfo = Row(
+                          children: <Widget>[
+                            const Icon(
+                              Icons.workspace_premium_outlined,
+                              size: 14,
+                              color: Color(0xFF4F46E5),
+                            ),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: Text(
+                                rewardText,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: Color(0xFF475569),
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
+                        );
+
                         if (isLargeText) {
                           return Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: <Widget>[
-                              socialInfo,
+                              rewardInfo,
                               const SizedBox(height: 6),
                               Align(
                                 alignment: Alignment.centerRight,
@@ -514,7 +488,7 @@ class OpportunityCard extends StatelessWidget {
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           crossAxisAlignment: CrossAxisAlignment.center,
                           children: <Widget>[
-                            Expanded(child: socialInfo),
+                            Expanded(child: rewardInfo),
                             const SizedBox(width: 6),
                             ctaButton,
                           ],

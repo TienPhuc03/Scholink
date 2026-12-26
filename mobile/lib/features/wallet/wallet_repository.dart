@@ -12,6 +12,34 @@ class WalletRepository {
 
   WalletRepository({required ApiClient apiClient}) : _apiClient = apiClient;
 
+  /// Idempotency keys of charges whose outcome is unknown. Kept here, not in the view model, so
+  /// closing and reopening the wallet after a lost answer still retries the same charge.
+  /// shortcut: lost when the app is killed, save on the device if that turns out to matter.
+  final Map<String, String> _openKeys = <String, String>{};
+
+  Future<Result<T, Failure>> _charge<T>(
+    String action,
+    Future<Result<T, Failure>> Function(String idempotencyKey) send,
+  ) async {
+    final Result<T, Failure> result =
+        await send(_openKeys.putIfAbsent(action, () => _uuid.v4()));
+    final Failure? failure = result.errorOrNull;
+    if (failure == null || _isRefusal(failure)) _openKeys.remove(action);
+    return result;
+  }
+
+  /// The server answered and charged nothing, so the next try is a new charge.
+  static bool _isRefusal(Failure failure) {
+    if (failure is UnauthorizedFailure || failure is ValidationFailure) {
+      return true;
+    }
+    if (failure is! ServerFailure || failure.code == 'REQUEST_IN_PROGRESS') {
+      return false;
+    }
+    final int? status = failure.statusCode;
+    return status != null && status >= 400 && status < 500;
+  }
+
   Future<Result<WalletModel, Failure>> getMyWallet() async {
     try {
       final Response<dynamic> response = await _apiClient.get<dynamic>(ApiEndpoints.wallet);
@@ -66,9 +94,15 @@ class WalletRepository {
   Future<Result<TopupOrderModel, Failure>> createTopupOrder({
     required int amountVnd,
     String provider = 'PAYOS',
-  }) async {
+  }) =>
+      _charge(
+        'topup|$amountVnd|$provider',
+        (String key) => _createTopupOrder(amountVnd, provider, key),
+      );
+
+  Future<Result<TopupOrderModel, Failure>> _createTopupOrder(
+      int amountVnd, String provider, String idemKey) async {
     try {
-      final String idemKey = 'topup_${_uuid.v4()}';
       final Response<dynamic> response = await _apiClient.post<dynamic>(
         ApiEndpoints.topups,
         data: <String, dynamic>{
@@ -89,7 +123,10 @@ class WalletRepository {
         return SuccessResult<TopupOrderModel, Failure>(TopupOrderModel.fromJson(map));
       }
       return FailureResult<TopupOrderModel, Failure>(
-        ServerFailure(message: 'Không thể khởi tạo đơn nạp (Mã: ${response.statusCode})'),
+        ServerFailure(
+          message: 'Không thể khởi tạo đơn nạp (Mã: ${response.statusCode})',
+          statusCode: response.statusCode,
+        ),
       );
     } on Failure catch (failure) {
       return FailureResult<TopupOrderModel, Failure>(failure);
@@ -98,7 +135,14 @@ class WalletRepository {
       final String msg = data is Map && data['message'] != null
           ? data['message'].toString()
           : (e.message ?? 'Lỗi kết nối khi tạo đơn nạp tiền');
-      return FailureResult<TopupOrderModel, Failure>(ServerFailure(message: msg));
+      final String? code = data is Map ? data['code']?.toString() : null;
+      return FailureResult<TopupOrderModel, Failure>(
+        ServerFailure(
+          message: msg,
+          code: code,
+          statusCode: e.response?.statusCode,
+        ),
+      );
     } catch (e) {
       return FailureResult<TopupOrderModel, Failure>(ServerFailure(message: 'Lỗi hệ thống: $e'));
     }
@@ -156,9 +200,15 @@ class WalletRepository {
     }
   }
 
-  Future<Result<Map<String, dynamic>, Failure>> purchaseSku(String skuCode) async {
+  Future<Result<Map<String, dynamic>, Failure>> purchaseSku(String skuCode) =>
+      _charge(
+        'purchase|$skuCode',
+        (String key) => _purchaseSku(skuCode, key),
+      );
+
+  Future<Result<Map<String, dynamic>, Failure>> _purchaseSku(
+      String skuCode, String idemKey) async {
     try {
-      final String idemKey = 'purchase_${_uuid.v4()}';
       final Response<dynamic> response = await _apiClient.post<dynamic>(
         ApiEndpoints.walletPurchases,
         data: <String, dynamic>{
@@ -178,7 +228,10 @@ class WalletRepository {
         return SuccessResult<Map<String, dynamic>, Failure>(map);
       }
       return FailureResult<Map<String, dynamic>, Failure>(
-        ServerFailure(message: 'Không thể hoàn tất mua gói (Mã: ${response.statusCode})'),
+        ServerFailure(
+          message: 'Không thể hoàn tất mua gói (Mã: ${response.statusCode})',
+          statusCode: response.statusCode,
+        ),
       );
     } on Failure catch (failure) {
       return FailureResult<Map<String, dynamic>, Failure>(failure);
@@ -187,7 +240,14 @@ class WalletRepository {
       final String msg = data is Map && data['message'] != null
           ? data['message'].toString()
           : (e.message ?? 'Lỗi khi trừ tiền mua gói');
-      return FailureResult<Map<String, dynamic>, Failure>(ServerFailure(message: msg));
+      final String? code = data is Map ? data['code']?.toString() : null;
+      return FailureResult<Map<String, dynamic>, Failure>(
+        ServerFailure(
+          message: msg,
+          code: code,
+          statusCode: e.response?.statusCode,
+        ),
+      );
     } catch (e) {
       return FailureResult<Map<String, dynamic>, Failure>(ServerFailure(message: 'Lỗi hệ thống: $e'));
     }

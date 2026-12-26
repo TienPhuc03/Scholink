@@ -44,11 +44,17 @@ class ChatRepository {
   Future<Result<List<ChatMessageModel>, Failure>> getMessages(
     String roomId, {
     int? afterSeq,
+    int? beforeSeq,
     int limit = 50,
   }) async {
     try {
       final Response<dynamic> response = await _apiClient.get<dynamic>(
-        ApiEndpoints.chatMessages(roomId, afterSeq: afterSeq, limit: limit),
+        ApiEndpoints.chatMessages(
+          roomId,
+          afterSeq: afterSeq,
+          beforeSeq: beforeSeq,
+          limit: limit,
+        ),
       );
 
       final dynamic resData = response.data;

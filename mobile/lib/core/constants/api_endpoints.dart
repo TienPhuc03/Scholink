@@ -116,11 +116,18 @@ abstract final class ApiEndpoints {
 
   // Chat routes (Collaboration Service SCHOL-26)
   static const String chatRooms = '/api/v1/chats/rooms';
-  static String chatMessages(String roomId, {int? afterSeq, int limit = 50}) {
-    if (afterSeq != null && afterSeq > 0) {
-      return '/api/v1/chats/rooms/$roomId/messages?afterSeq=$afterSeq&limit=$limit';
-    }
-    return '/api/v1/chats/rooms/$roomId/messages?limit=$limit';
+  static String chatMessages(
+    String roomId, {
+    int? afterSeq,
+    int? beforeSeq,
+    int limit = 50,
+  }) {
+    final List<String> params = <String>[
+      if (afterSeq != null && afterSeq > 0) 'afterSeq=$afterSeq',
+      if (beforeSeq != null && beforeSeq > 0) 'beforeSeq=$beforeSeq',
+      'limit=$limit',
+    ];
+    return '/api/v1/chats/rooms/$roomId/messages?${params.join('&')}';
   }
 
   static String markChatRead(String roomId) =>

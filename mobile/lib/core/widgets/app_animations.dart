@@ -62,24 +62,34 @@ class _BouncingWidgetState extends State<BouncingWidget>
       if (widget.enableHaptics) {
         HapticFeedback.selectionClick();
       }
-      _controller.forward();
+      if (!MediaQuery.disableAnimationsOf(context)) {
+        _controller.forward();
+      }
     }
   }
 
   void _onPointerUp(PointerUpEvent event) {
     if (widget.onTap != null || widget.onLongPress != null) {
-      _controller.reverse();
+      if (_controller.value > 0) _controller.reverse();
     }
   }
 
   void _onPointerCancel(PointerCancelEvent event) {
     if (widget.onTap != null || widget.onLongPress != null) {
-      _controller.reverse();
+      if (_controller.value > 0) _controller.reverse();
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return GestureDetector(
+        behavior: widget.behavior,
+        onTap: widget.onTap,
+        onLongPress: widget.onLongPress,
+        child: widget.child,
+      );
+    }
     return Listener(
       behavior: widget.behavior,
       onPointerDown: _onPointerDown,
@@ -125,6 +135,7 @@ class _FadeSlideTransitionState extends State<FadeSlideTransition>
   late AnimationController _controller;
   late Animation<double> _fadeAnimation;
   late Animation<Offset> _slideAnimation;
+  bool _started = false;
 
   @override
   void initState() {
@@ -142,7 +153,17 @@ class _FadeSlideTransitionState extends State<FadeSlideTransition>
       begin: widget.slideOffset,
       end: Offset.zero,
     ).animate(CurvedAnimation(parent: _controller, curve: widget.curve));
+  }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.value = 1.0;
+      return;
+    }
     if (widget.delay == Duration.zero) {
       _controller.forward();
     } else {
@@ -162,6 +183,9 @@ class _FadeSlideTransitionState extends State<FadeSlideTransition>
 
   @override
   Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return widget.child;
+    }
     return AnimatedBuilder(
       animation: _controller,
       builder: (BuildContext context, Widget? child) {
@@ -209,7 +233,7 @@ class _PulsingWidgetState extends State<PulsingWidget>
     _controller = AnimationController(
       vsync: this,
       duration: widget.duration,
-    )..repeat(reverse: true);
+    );
 
     _animation = Tween<double>(
       begin: widget.minScale,
@@ -220,6 +244,18 @@ class _PulsingWidgetState extends State<PulsingWidget>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      if (_controller.isAnimating) {
+        _controller.stop();
+      }
+    } else if (!_controller.isAnimating) {
+      _controller.repeat(reverse: true);
+    }
+  }
+
+  @override
   void dispose() {
     _controller.dispose();
     super.dispose();
@@ -227,6 +263,9 @@ class _PulsingWidgetState extends State<PulsingWidget>
 
   @override
   Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return widget.child;
+    }
     return ScaleTransition(
       scale: _animation,
       child: widget.child,
@@ -256,6 +295,9 @@ class SmoothSlidePageRoute<T> extends PageRouteBuilder<T> {
             Animation<double> secondaryAnimation,
             Widget child,
           ) {
+            if (MediaQuery.disableAnimationsOf(context)) {
+              return child;
+            }
             final CurvedAnimation curvedAnimation = CurvedAnimation(
               parent: animation,
               curve: Curves.easeOutCubic,
@@ -301,6 +343,7 @@ class AnimatedProgressBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final double clampedProgress = progress.clamp(0.0, 1.0);
+    final bool disableAnimations = MediaQuery.disableAnimationsOf(context);
 
     return Container(
       height: height,
@@ -313,6 +356,20 @@ class AnimatedProgressBar extends StatelessWidget {
       child: LayoutBuilder(
         builder: (BuildContext context, BoxConstraints constraints) {
           final double targetWidth = constraints.maxWidth * clampedProgress;
+          if (disableAnimations) {
+            return Align(
+              alignment: Alignment.centerLeft,
+              child: Container(
+                width: targetWidth,
+                height: height,
+                decoration: BoxDecoration(
+                  color: color ?? const Color(0xFF4338CA),
+                  gradient: gradient,
+                  borderRadius: BorderRadius.circular(height / 2),
+                ),
+              ),
+            );
+          }
           return Align(
             alignment: Alignment.centerLeft,
             child: TweenAnimationBuilder<double>(
@@ -355,6 +412,10 @@ class AnimatedCountText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      final String text = formatter != null ? formatter!(count) : '$count';
+      return Text(text, style: style);
+    }
     return TweenAnimationBuilder<int>(
       tween: IntTween(begin: 0, end: count),
       duration: duration,

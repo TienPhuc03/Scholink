@@ -32,10 +32,20 @@ class MqttManagerImpl implements MqttManager {
   @override
   VoidCallback? onAutoReconnected;
 
+  /// The broker checks this token and which topics its user may read.
+  final Future<String?> Function() _accessToken;
+  final Duration _retryDelay;
+  Timer? _retryTimer;
+  int _failures = 0;
+
   MqttManagerImpl({
+    required Future<String?> Function() accessToken,
     String? server,
     int? port,
-  })  : _server = server ?? ApiEndpoints.mqttBrokerUri,
+    Duration retryDelay = const Duration(seconds: 5),
+  })  : _accessToken = accessToken,
+        _retryDelay = retryDelay,
+        _server = server ?? ApiEndpoints.mqttBrokerUri,
         _port = port ?? ApiEndpoints.mqttPort;
 
   @override
@@ -58,7 +68,11 @@ class MqttManagerImpl implements MqttManager {
     if (_userId == userId && isConnected) return Future<bool>.value(true);
     final Future<bool>? pending = _pending;
     if (_userId == userId && pending != null) return pending;
-    if (_client != null) _client!.disconnect();
+    _retryTimer?.cancel();
+    final MqttServerClient? old = _client;
+    _client = null;
+    old?.disconnect();
+    if (_userId != userId) _failures = 0;
     _userId = userId;
     final Future<bool> attempt = _connect(userId);
     _pending = attempt;
@@ -68,16 +82,29 @@ class MqttManagerImpl implements MqttManager {
     return attempt;
   }
 
+  /// The package's own reconnect resends the first token, which expires after minutes, and
+  /// retries a refused login without a pause. This one reads the current token and backs off.
+  void _scheduleReconnect(String userId) {
+    if (_userId != userId || (_retryTimer?.isActive ?? false)) return;
+    final int factor = 1 << (_failures < 4 ? _failures : 4);
+    _failures++;
+    _retryTimer = Timer(_retryDelay * factor, () async {
+      if (_userId == userId && await connect(userId)) onAutoReconnected?.call();
+    });
+  }
+
   Future<bool> _connect(String userId) async {
+    final String? token = await _accessToken();
+    if (_userId != userId) return false;
     final String clientId =
         'scholink_flutter_${userId}_${DateTime.now().millisecondsSinceEpoch}';
     final MqttServerClient client =
-        MqttServerClient.withPort(_server, clientId, _port);
+        MqttServerClient.withPort(_server, clientId, _port,
+            maxConnectionAttempts: 1);
     _client = client;
 
     client.logging(on: false);
     client.keepAlivePeriod = 20;
-    client.autoReconnect = true;
 
     // Callbacks for connection monitoring
     client.onConnected = () {
@@ -87,37 +114,27 @@ class MqttManagerImpl implements MqttManager {
 
     client.onDisconnected = () {
       debugPrint('[MQTT] onDisconnected triggered');
+      if (!identical(_client, client)) return;
       _statusController.add(false);
-    };
-
-    client.onAutoReconnect = () {
-      debugPrint('[MQTT] onAutoReconnect triggered - re-subscribing topics');
-    };
-
-    client.onAutoReconnected = () {
-      debugPrint('[MQTT] onAutoReconnected successfully completed');
-      _statusController.add(true);
-
-      // Re-subscribe to all active topics after reconnect
-      for (final String topic in _subscribedTopics) {
-        client.subscribe(topic, MqttQos.atLeastOnce);
-        debugPrint('[MQTT] Re-subscribed to topic: $topic');
-      }
-
-      // Trigger catch-up callback for chat gap-recovery
-      onAutoReconnected?.call();
+      _scheduleReconnect(userId);
     };
 
     final MqttConnectMessage connMessage = MqttConnectMessage()
         .withClientIdentifier(clientId)
         .startClean()
         .withWillQos(MqttQos.atLeastOnce);
+    if (token != null) connMessage.authenticateAs(userId, token);
     client.connectionMessage = connMessage;
 
     try {
       final MqttClientConnectionStatus? status = await client.connect();
+      if (!identical(_client, client)) {
+        client.disconnect(); // logged out or switched account meanwhile
+        return false;
+      }
       if (status?.state == MqttConnectionState.connected) {
         debugPrint('[MQTT] Connected successfully to $_server:$_port');
+        _failures = 0;
         _statusController.add(true);
 
         // Subscribe to user private notification & chat topics, plus any room topic a screen
@@ -146,8 +163,11 @@ class MqttManagerImpl implements MqttManager {
       }
     } catch (e) {
       debugPrint('[MQTT] Connection failed: $e');
-      _statusController.add(false);
       client.disconnect();
+    }
+    if (identical(_client, client)) {
+      _statusController.add(false);
+      _scheduleReconnect(userId);
     }
     return false;
   }
@@ -181,11 +201,14 @@ class MqttManagerImpl implements MqttManager {
 
   @override
   void disconnect() {
+    _retryTimer?.cancel();
+    _failures = 0;
     _subscribedTopics.clear();
-    _client?.disconnect();
-    _client = null;
     _userId = null;
     _pending = null;
+    final MqttServerClient? old = _client;
+    _client = null;
+    old?.disconnect();
     _statusController.add(false);
   }
 }

@@ -191,5 +191,54 @@ void main() {
       expect(opp.registerDeadline, isNot(equals(opp.submitDeadline)));
       expect(opp.formattedSubmitDeadline, isNotNull);
     });
+
+    test('FE-12: reward is null when unknown and never invented', () {
+      const OpportunityModel unknownScholarship = OpportunityModel(
+        id: 's-unknown',
+        type: OpportunityType.scholarship,
+        title: 'Học bổng không rõ giá trị',
+        description: '',
+        organizerName: 'UIT',
+        applyMode: 'IN_APP',
+        registerDeadline: '2026-12-31T23:59:59.000Z',
+        tags: <String>['IT'],
+      );
+      expect(unknownScholarship.reward, isNull);
+
+      const OpportunityModel unknownComp = OpportunityModel(
+        id: 'c-unknown',
+        type: OpportunityType.competition,
+        title: 'Cuộc thi không rõ giải thưởng',
+        description: '',
+        organizerName: 'UIT',
+        applyMode: 'EXTERNAL',
+        registerDeadline: '2026-12-31T23:59:59.000Z',
+      );
+      expect(unknownComp.reward, isNull);
+
+      const OpportunityModel tagged = OpportunityModel(
+        id: 's-tagged',
+        type: OpportunityType.scholarship,
+        title: 'Học bổng có mức hỗ trợ',
+        description: '',
+        organizerName: 'UIT',
+        applyMode: 'IN_APP',
+        registerDeadline: '2026-12-31T23:59:59.000Z',
+        tags: <String>['IT', '20 triệu'],
+      );
+      expect(tagged.reward, '20 triệu');
+
+      const OpportunityModel fullFunded = OpportunityModel(
+        id: 's-full',
+        type: OpportunityType.scholarship,
+        title: 'Học bổng toàn phần',
+        description: '',
+        organizerName: 'UIT',
+        applyMode: 'IN_APP',
+        registerDeadline: '2026-12-31T23:59:59.000Z',
+        fundingLevel: 'FULL',
+      );
+      expect(fullFunded.reward, 'Toàn phần');
+    });
   });
 }

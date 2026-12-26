@@ -13,6 +13,7 @@ import '../wallet/wallet_repository.dart';
 import 'passport_edit_view.dart';
 import 'passport_model.dart';
 import 'passport_viewmodel.dart';
+import 'profile_view_screen.dart' show FileLinkTile;
 
 /// Passport tab: profile summary, edit entry point and account actions (logout).
 /// Pixel-perfect 1:1 redesign matching Scholink Design System (Image 2).
@@ -26,7 +27,7 @@ class PassportView extends StatefulWidget {
   final VoidCallback? onOpenMyApplications;
 
   /// Opens "Ví tiền & Nạp VietQR PayOS".
-  final VoidCallback? onOpenWallet;
+  final Future<void> Function()? onOpenWallet;
 
   /// FR-PROF-05: shows the Passport as other people see it.
   final VoidCallback? onPreviewProfile;
@@ -57,6 +58,7 @@ class _PassportViewState extends State<PassportView> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       widget.viewModel.loadPassport();
       _loadEntitlements();
     });
@@ -76,8 +78,16 @@ class _PassportViewState extends State<PassportView> {
     } catch (_) {}
   }
 
+  Future<void> _refreshAll() => Future.wait<void>(<Future<void>>[
+        widget.viewModel.loadPassport(),
+        _loadEntitlements(),
+      ]);
+
   Future<void> _openWallet() async {
-    widget.onOpenWallet?.call();
+    final Future<void> Function()? open = widget.onOpenWallet;
+    if (open == null) return;
+    await open();
+    if (!mounted) return;
     await _loadEntitlements();
   }
 
@@ -252,33 +262,36 @@ class _PassportViewState extends State<PassportView> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: <Widget>[
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        const Text(
-                          'Xuất Passport CV',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF0F172A),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          const Text(
+                            'Xem trước Passport CV',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF0F172A),
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          hasPlus
-                              ? '⭐ Scholink Plus VIP: Đã loại bỏ watermark'
-                              : 'Bản xem trước Free (Có Watermark)',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: hasPlus
-                                ? const Color(0xFF4F46E5)
-                                : const Color(0xFFD97706),
+                          const SizedBox(height: 2),
+                          Text(
+                            hasPlus
+                                ? '⭐ Scholink Plus VIP: Không có watermark'
+                                : 'Bản xem trước Free (Có Watermark)',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: hasPlus
+                                  ? const Color(0xFF4F46E5)
+                                  : const Color(0xFFD97706),
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                     IconButton(
+                      tooltip: 'Đóng',
                       icon: const Icon(Icons.close_rounded),
                       onPressed: () => Navigator.of(ctx).pop(),
                     ),
@@ -417,7 +430,7 @@ class _PassportViewState extends State<PassportView> {
                                   color: Color(0xFF1E293B)),
                             ),
                             if (passport.education?.gpa != null)
-                              Text('GPA: ${passport.education!.gpa} / 4.0',
+                              Text('GPA: ${passport.education!.gpaDisplay}',
                                   style: const TextStyle(
                                       fontSize: 12,
                                       color: Color(0xFF64748B))),
@@ -509,8 +522,16 @@ class _PassportViewState extends State<PassportView> {
                   ],
                 ),
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
-                    if (!hasPlus)
+                    if (passport.cvFile != null) ...<Widget>[
+                      FileLinkTile(
+                        file: passport.cvFile!,
+                        refresh: widget.viewModel.freshCvLink,
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    if (!hasPlus && widget.onOpenWallet != null) ...<Widget>[
                       Container(
                         margin: const EdgeInsets.only(bottom: 12),
                         padding: const EdgeInsets.all(10),
@@ -526,7 +547,7 @@ class _PassportViewState extends State<PassportView> {
                             SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                'Bản CV đang bị đóng dấu Watermark. Nâng cấp Scholink Plus để xuất bản PDF chuẩn không watermark cho nhà tuyển dụng & học bổng.',
+                                'Bản xem trước Free có watermark. Nâng cấp Scholink Plus để bỏ watermark trên bản xem trước.',
                                 style: TextStyle(
                                     fontSize: 11.5, color: Color(0xFF92400E)),
                               ),
@@ -534,61 +555,41 @@ class _PassportViewState extends State<PassportView> {
                           ],
                         ),
                       ),
-                    Row(
-                      children: <Widget>[
-                        if (!hasPlus)
-                          Expanded(
-                            child: ElevatedButton.icon(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF4F46E5),
-                                foregroundColor: Colors.white,
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 13),
-                                shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(10)),
-                              ),
-                              icon: const Icon(Icons.workspace_premium_rounded,
-                                  size: 18),
-                              label: const Text(
-                                  'Nâng cấp Plus (Xóa Watermark)',
-                                  style:
-                                      TextStyle(fontWeight: FontWeight.bold)),
-                              onPressed: () {
-                                Navigator.of(ctx).pop();
-                                _openWallet();
-                              },
-                            ),
-                          )
-                        else
-                          Expanded(
-                            child: ElevatedButton.icon(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF16A34A),
-                                foregroundColor: Colors.white,
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 13),
-                                shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(10)),
-                              ),
-                              icon:
-                                  const Icon(Icons.download_rounded, size: 18),
-                              label: const Text('Xuất PDF Không Watermark',
-                                  style:
-                                      TextStyle(fontWeight: FontWeight.bold)),
-                              onPressed: () {
-                                Navigator.of(ctx).pop();
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text(
-                                        '✓ Đã xuất tệp Passport CV không watermark chất lượng cao thành công!'),
-                                    backgroundColor: Color(0xFF16A34A),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF4F46E5),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10)),
+                        ),
+                        icon: const Icon(Icons.workspace_premium_rounded,
+                            size: 18),
+                        label: const Text('Nâng cấp Plus (Xóa Watermark)',
+                            style: TextStyle(fontWeight: FontWeight.bold)),
+                        onPressed: () {
+                          Navigator.of(ctx).pop();
+                          _openWallet();
+                        },
+                      ),
+                    ] else if (passport.cvFile == null) ...<Widget>[
+                      const Text(
+                        'Chưa có tệp CV (PDF) tải lên. Tải tệp CV của bạn để mở xem hoặc tải về.',
+                        style:
+                            TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                      ),
+                      if (widget.viewModel.canUploadDocuments) ...<Widget>[
+                        const SizedBox(height: 10),
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            Navigator.of(ctx).pop();
+                            _uploadDocument(PassportDocument.cv);
+                          },
+                          icon: const Icon(Icons.upload_file_rounded, size: 18),
+                          label: const Text('Tải CV (PDF) lên'),
+                        ),
                       ],
-                    ),
+                    ],
                   ],
                 ),
               ),
@@ -656,7 +657,7 @@ class _PassportViewState extends State<PassportView> {
           IconButton(
             tooltip: 'Tải lại',
             icon: const Icon(Icons.refresh_rounded, color: Color(0xFF0F172A), size: 24),
-            onPressed: () => widget.viewModel.loadPassport(),
+            onPressed: _refreshAll,
           ),
           const SizedBox(width: 8),
         ],
@@ -689,8 +690,9 @@ class _PassportViewState extends State<PassportView> {
 
           return RefreshIndicator(
             color: const Color(0xFF4338CA),
-            onRefresh: () => vm.loadPassport(),
+            onRefresh: _refreshAll,
             child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
               children: <Widget>[
                 if (vm.hasError) ...<Widget>[
@@ -876,7 +878,7 @@ class _PassportViewState extends State<PassportView> {
           const SizedBox(height: 14),
           // Green Progress Bar with Smooth Animation
           AnimatedProgressBar(
-            progress: (passport.completionScore > 0 ? passport.completionScore : 100) / 100.0,
+            progress: passport.completionScore / 100.0,
             height: 8,
             backgroundColor: const Color(0xFFE2E8F0),
             color: const Color(0xFF16A34A),
@@ -1510,8 +1512,8 @@ class _PassportViewState extends State<PassportView> {
     return _buildSectionCard(
       icon: Icons.folder_outlined,
       title: 'Tài liệu hồ sơ',
-      actionText: 'Xuất CV',
-      actionIcon: Icons.picture_as_pdf_rounded,
+      actionText: 'Xem trước',
+      actionIcon: Icons.visibility_outlined,
       onAction: () => _showCvExportPreview(passport),
       child: Column(
         children: <Widget>[
@@ -1521,6 +1523,13 @@ class _PassportViewState extends State<PassportView> {
             vm: vm,
             onPreview: () => _showCvExportPreview(passport),
           ),
+          if (passport.cvFile != null) ...<Widget>[
+            const SizedBox(height: 8),
+            FileLinkTile(
+              file: passport.cvFile!,
+              refresh: vm.freshCvLink,
+            ),
+          ],
           const Divider(height: 16, color: Color(0xFFF1F5F9)),
           _buildDocumentRow(
             doc: PassportDocument.avatar,
@@ -1625,20 +1634,24 @@ class _PassportViewState extends State<PassportView> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: <Widget>[
-              Row(
-                children: <Widget>[
-                  Icon(icon, color: const Color(0xFF4F46E5), size: 18),
-                  const SizedBox(width: 8),
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.2,
-                      color: Color(0xFF0F172A),
+              Expanded(
+                child: Row(
+                  children: <Widget>[
+                    Icon(icon, color: const Color(0xFF4F46E5), size: 18),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        title,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.2,
+                          color: Color(0xFF0F172A),
+                        ),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
               InkWell(
                 onTap: onAction,
@@ -1688,6 +1701,7 @@ class _PassportViewState extends State<PassportView> {
           if (widget.onDeleteAccount != null) ...<Widget>[
             const SizedBox(height: 8),
             TextButton.icon(
+              key: const Key('passport_delete_account'),
               onPressed: _confirmDeleteAccount,
               icon: const Icon(Icons.delete_outline_rounded,
                   size: 16, color: AppColors.error),
@@ -1749,6 +1763,10 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
   }
 
   Future<void> _submit() async {
+    if (_pwdCtrl.text.trim().isEmpty) {
+      setState(() => _error = 'Vui lòng nhập mật khẩu hiện tại.');
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -1778,8 +1796,12 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
               'Hành động này không thể hoàn tác. Mọi dữ liệu Passport, hồ sơ ứng tuyển và tin nhắn của bạn sẽ bị xóa.'),
           const SizedBox(height: 12),
           TextField(
+            key: const Key('delete_account_password'),
             controller: _pwdCtrl,
             obscureText: true,
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+            },
             decoration: InputDecoration(
               labelText: 'Mật khẩu hiện tại',
               errorText: _error,
@@ -1800,6 +1822,7 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
             onPressed: _busy ? null : () => Navigator.of(context).pop(),
             child: const Text('Hủy')),
         TextButton(
+          key: const Key('delete_account_confirm'),
           onPressed: _busy ? null : _submit,
           style: TextButton.styleFrom(foregroundColor: AppColors.error),
           child: _busy

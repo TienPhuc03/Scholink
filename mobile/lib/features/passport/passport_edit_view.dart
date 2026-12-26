@@ -372,7 +372,7 @@ class _PassportEditViewState extends State<PassportEditView> {
           initial: index != null ? _draft.certificates[index] : null,
           uploadProof: widget.viewModel.uploadCertificateProof),
     );
-    if (result == null) return;
+    if (!mounted || result == null) return;
     setState(() {
       if (index != null) {
         _draft.certificates[index] = result;
@@ -391,7 +391,7 @@ class _PassportEditViewState extends State<PassportEditView> {
         if (didPop) return;
         if (widget.viewModel.isSaving) return;
         final NavigatorState nav = Navigator.of(context);
-        if (await _confirmDiscard()) nav.pop(false);
+        if (await _confirmDiscard() && mounted) nav.pop(false);
       },
       child: Scaffold(
         backgroundColor: AppColors.background,
@@ -438,37 +438,46 @@ class _PassportEditViewState extends State<PassportEditView> {
 
   Widget _buildOnboarding() {
     final int total = _stepTitles.length;
-    return PopScope<bool>(
-      canPop: false,
-      onPopInvokedWithResult: (bool didPop, bool? result) {
-        if (!didPop && _step > 0) setState(() => _step--);
-      },
-      child: Scaffold(
-        backgroundColor: AppColors.background,
-        appBar: AppBar(
-          automaticallyImplyLeading: false,
-          leading: _step > 0
-              ? IconButton(
-                  icon: const Icon(Icons.arrow_back),
-                  onPressed: () => setState(() => _step--),
-                )
-              : null,
-          title: Text('Hoàn thiện hồ sơ (${_step + 1}/$total)'),
-          actions: <Widget>[
-            TextButton(
-              key: const Key('onboarding_skip'),
-              onPressed: widget.viewModel.isSaving
-                  ? null
-                  : () => Navigator.of(context).pop(false),
-              child: const Text('Bỏ qua'),
+    return ListenableBuilder(
+      listenable: widget.viewModel,
+      builder: (BuildContext context, Widget? child) {
+        return PopScope<bool>(
+          canPop: false,
+          onPopInvokedWithResult: (bool didPop, bool? result) {
+            if (didPop || widget.viewModel.isSaving) return;
+            if (_step > 0) {
+              setState(() => _step--);
+            } else {
+              Navigator.of(context).pop(false);
+            }
+          },
+          child: Scaffold(
+            backgroundColor: AppColors.background,
+            appBar: AppBar(
+              automaticallyImplyLeading: false,
+              leading: _step > 0
+                  ? IconButton(
+                      tooltip: 'Quay lại bước trước',
+                      icon: const Icon(Icons.arrow_back),
+                      onPressed: widget.viewModel.isSaving
+                          ? null
+                          : () => setState(() => _step--),
+                    )
+                  : null,
+              title: Text('Hoàn thiện hồ sơ (${_step + 1}/$total)'),
+              actions: <Widget>[
+                TextButton(
+                  key: const Key('onboarding_skip'),
+                  onPressed: widget.viewModel.isSaving
+                      ? null
+                      : () => Navigator.of(context).pop(false),
+                  child: const Text('Bỏ qua'),
+                ),
+              ],
+              shape: const Border(
+                  bottom: BorderSide(color: AppColors.borderLight)),
             ),
-          ],
-          shape: const Border(bottom: BorderSide(color: AppColors.borderLight)),
-        ),
-        body: ListenableBuilder(
-          listenable: widget.viewModel,
-          builder: (BuildContext context, Widget? child) {
-            return Column(
+            body: Column(
               children: <Widget>[
                 LinearProgressIndicator(
                   value: (_step + 1) / total,
@@ -508,10 +517,10 @@ class _PassportEditViewState extends State<PassportEditView> {
                 ),
                 _buildSaveBar(widget.viewModel),
               ],
-            );
-          },
-        ),
-      ),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -1129,7 +1138,7 @@ class _CertificateSheetState extends State<_CertificateSheet> {
       lastDate: issued ? now : DateTime(now.year + 20),
       helpText: issued ? 'Ngày cấp' : 'Ngày hết hạn',
     );
-    if (picked == null) return;
+    if (!mounted || picked == null) return;
     setState(() {
       if (issued) {
         _issued = picked;
