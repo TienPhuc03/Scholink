@@ -14,11 +14,12 @@ export interface OpportunityFilter {
   createdBy?: string;
   createdAfter?: Date;
   limit?: number;
-  /** Keyset cursor: the last item of the previous page (sorted by registerDeadline, id). */
+  /** Keyset cursor: the last item of the previous page (sorted by isPromoted, registerDeadline, id). */
   cursor?: string;
 }
 
 export interface OpportunityCursor {
+  p?: boolean; // isPromoted
   d: string; // registerDeadline ISO
   id: string;
 }

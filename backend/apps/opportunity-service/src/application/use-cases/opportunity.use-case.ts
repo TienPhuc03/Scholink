@@ -185,11 +185,11 @@ export class OpportunityUseCase {
       cursor: query.cursor,
     });
 
-    // The cursor must describe the sort order of findMany (registerDeadline, id).
+    // The cursor must describe the sort order of findMany (isPromoted, registerDeadline, id).
     return PaginationHelper.createPaginatedResponse(
       opportunities.map((o) => this.toResponse(o) as any),
       limit,
-      (item) => ({ d: item.registerDeadline as string, id: item.id as string }),
+      (item) => ({ p: Boolean(item.isPromoted), d: item.registerDeadline as string, id: item.id as string }),
     );
   }
 

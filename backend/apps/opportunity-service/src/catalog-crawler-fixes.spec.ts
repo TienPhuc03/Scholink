@@ -19,6 +19,7 @@ function evalCond(doc: any, cond: any): boolean {
     if (v instanceof Date) return value instanceof Date && value.getTime() === v.getTime();
     if (v && typeof v === 'object') {
       if ('$eq' in v) return value === v.$eq;
+      if ('$ne' in v) return value !== v.$ne;
       if ('$gt' in v) return v.$gt instanceof Date ? value.getTime() > v.$gt.getTime() : value > v.$gt;
       if ('$regex' in v) {
         const re = new RegExp(v.$regex, v.$options);
