@@ -8,6 +8,9 @@ export const CreateTeamDtoSchema = z.object({
   maxSize: z.number().int().min(2).default(5),
   avatarUrl: z.string().optional(),
   bannerImageUrl: z.string().optional(),
+}).refine((dto) => dto.minSize <= dto.maxSize, {
+  path: ['minSize'],
+  message: 'Số thành viên tối thiểu không được lớn hơn tối đa',
 });
 
 export type CreateTeamDto = z.infer<typeof CreateTeamDtoSchema>;
@@ -51,6 +54,7 @@ export type SendMessageDto = z.infer<typeof SendMessageDtoSchema>;
 
 export const QueryMessagesDtoSchema = z.object({
   afterSeq: z.coerce.number().int().min(0).optional(),
+  beforeSeq: z.coerce.number().int().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 

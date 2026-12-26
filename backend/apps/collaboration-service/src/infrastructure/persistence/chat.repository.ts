@@ -16,6 +16,8 @@ import {
   ReadReceiptDocument,
 } from './chat.schema';
 
+const MAX_SEND_ATTEMPTS = 30;
+
 @Injectable()
 export class MongooseChatRepository implements IChatRepository {
   private readonly logger = new Logger(MongooseChatRepository.name);
@@ -63,14 +65,9 @@ export class MongooseChatRepository implements IChatRepository {
     await this.roomModel
       .updateOne(
         { id: room.id },
-        {
-          name: room.props.name,
-          participants: room.participants as any,
-          lastSeq: room.lastSeq,
-          lastMessageSnippet: room.props.lastMessageSnippet,
-          lastMessageAt: room.props.lastMessageAt,
-          version: room.version,
-        },
+        // lastSeq and the last message belong to saveMessageInternal: writing the loaded copy back
+        // would rewind the counter and make the next message collide on (roomId, seq).
+        { name: room.props.name, participants: room.participants as any },
       )
       .exec();
   }
@@ -81,14 +78,28 @@ export class MongooseChatRepository implements IChatRepository {
     return this.toMessageDomain(doc);
   }
 
-  async findMessagesByRoom(roomId: string, afterSeq?: number, limit: number = 50): Promise<Message[]> {
-    const query: any = { roomId };
+  async findMessagesByRoom(
+    roomId: string,
+    afterSeq?: number,
+    limit: number = 50,
+    beforeSeq?: number,
+  ): Promise<Message[]> {
     if (afterSeq !== undefined && afterSeq > 0) {
-      query.seq = { $gt: afterSeq };
+      const docs = await this.messageModel
+        .find({ roomId, seq: { $gt: afterSeq } })
+        .sort({ seq: 1 })
+        .limit(limit)
+        .exec();
+      return docs.map((d) => this.toMessageDomain(d));
     }
 
-    const docs = await this.messageModel.find(query).sort({ seq: 1 }).limit(limit).exec();
-    return docs.map((d) => this.toMessageDomain(d));
+    // No afterSeq = opening the room or scrolling up: the newest page, still returned oldest first.
+    const docs = await this.messageModel
+      .find(beforeSeq ? { roomId, seq: { $lt: beforeSeq } } : { roomId })
+      .sort({ seq: -1 })
+      .limit(limit)
+      .exec();
+    return docs.reverse().map((d) => this.toMessageDomain(d));
   }
 
   async saveMessageWithOutboxInTransaction(
@@ -115,6 +126,26 @@ export class MongooseChatRepository implements IChatRepository {
       }
     }
 
+    // Every message bumps lastSeq on the same room document, so simultaneous senders conflict;
+    // MongoDB labels those errors as safe to retry.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.saveMessageOnce(roomId, senderId, content, clientMsgId, assetId, outboxPayload);
+      } catch (err: any) {
+        if (attempt >= MAX_SEND_ATTEMPTS || !err?.hasErrorLabel?.('TransientTransactionError')) throw err;
+        await new Promise((resolve) => setTimeout(resolve, Math.random() * Math.min(25 * attempt, 300)));
+      }
+    }
+  }
+
+  private async saveMessageOnce(
+    roomId: string,
+    senderId: string,
+    content: string,
+    clientMsgId?: string,
+    assetId?: string,
+    outboxPayload: any = {},
+  ): Promise<{ message: Message; isDuplicate: boolean }> {
     // 2. Try session/transaction (works on replica sets) with fallback if standalone
     let session: any = null;
     try {

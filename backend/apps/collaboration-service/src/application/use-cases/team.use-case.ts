@@ -98,9 +98,8 @@ export class TeamUseCase {
       ],
     });
 
-    await this.teamRepo.save(team);
-
-    // Save Active Membership for Leader
+    // The membership goes first: its unique (competitionId, studentId) index is what stops a second
+    // simultaneous request, before that request has left a team without a valid leader behind.
     await this.teamRepo.saveActiveMembership({
       id: `mem_${crypto.randomUUID()}`,
       studentId,
@@ -109,6 +108,12 @@ export class TeamUseCase {
       role: 'LEADER',
       joinedAt: new Date(),
     });
+    try {
+      await this.teamRepo.save(team);
+    } catch (err) {
+      await this.teamRepo.deleteActiveMembership(dto.competitionId, studentId);
+      throw err;
+    }
 
     // Automatically create Group Chat Room for the team with team name
     const chatRoom = new ChatRoom(`room_${crypto.randomUUID()}`, {
@@ -845,7 +850,7 @@ export class TeamUseCase {
     }
 
     if (reservation.status === 'CONFIRMED') {
-      const team = await this.teamRepo.findById(reservation.teamId);
+      const team = await this.closeTeamSubmission(reservation.teamId, reservationId, 'confirmSubmission');
       return {
         reservationId: reservation.id,
         status: reservation.status,
@@ -864,11 +869,7 @@ export class TeamUseCase {
     reservation.confirm();
     await this.teamRepo.updateReservation(reservation);
 
-    const team = await this.teamRepo.findById(reservation.teamId);
-    if (team) {
-      team.confirmSubmission(reservationId);
-      await this.teamRepo.update(team);
-    }
+    const team = await this.closeTeamSubmission(reservation.teamId, reservationId, 'confirmSubmission');
 
     this.logger.log(`[SubmissionConfirmed] Reservation ${reservationId} đã hoàn tất nộp cho đội ${reservation.teamId}`);
 
@@ -879,14 +880,36 @@ export class TeamUseCase {
     };
   }
 
-  async abortSubmission(reservationId: string, fencingToken?: number, reason?: string) {
+  /**
+   * Moves the team out of SUBMITTING, only if it is still in this session. Also runs when the call is
+   * repeated: the reservation is saved first, so a failure in between would leave the team stuck.
+   */
+  private async closeTeamSubmission(
+    teamId: string,
+    reservationId: string,
+    outcome: 'confirmSubmission' | 'abortSubmission',
+  ) {
+    const team = await this.teamRepo.findById(teamId);
+    if (team?.status === 'SUBMITTING' && team.currentReservationId === reservationId) {
+      team[outcome](reservationId);
+      await this.teamRepo.update(team);
+    }
+    return team;
+  }
+
+  /** [actorId] is the student asking over HTTP; internal callers and admins leave it out. */
+  async abortSubmission(reservationId: string, fencingToken?: number, reason?: string, actorId?: string) {
     const reservation = await this.teamRepo.findReservationById(reservationId);
     if (!reservation) {
       throw DomainException.notFound('Phiên giữ chỗ nộp hồ sơ');
     }
 
+    if (actorId && (await this.teamRepo.findById(reservation.teamId))?.leaderId !== actorId) {
+      throw new DomainException(ErrorCode.FORBIDDEN_RESOURCE, 'Chỉ trưởng đội mới có quyền hủy phiên nộp hồ sơ', 403);
+    }
+
     if (reservation.status === 'ABORTED') {
-      const team = await this.teamRepo.findById(reservation.teamId);
+      const team = await this.closeTeamSubmission(reservation.teamId, reservationId, 'abortSubmission');
       return {
         reservationId: reservation.id,
         status: reservation.status,
@@ -905,11 +928,7 @@ export class TeamUseCase {
     reservation.abort();
     await this.teamRepo.updateReservation(reservation);
 
-    const team = await this.teamRepo.findById(reservation.teamId);
-    if (team) {
-      team.abortSubmission(reservationId);
-      await this.teamRepo.update(team);
-    }
+    const team = await this.closeTeamSubmission(reservation.teamId, reservationId, 'abortSubmission');
 
     this.logger.log(`[SubmissionAborted] Reservation ${reservationId} đã bị hủy (${reason || 'Manual abort'}), giải phóng Roster Freeze cho đội ${reservation.teamId}`);
 

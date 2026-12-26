@@ -125,10 +125,11 @@ export class MongooseTeamRepository implements ITeamRepository {
   }
 
   async update(team: Team): Promise<void> {
-    const expectedVersion = team.version - 1;
+    // Every change in the entity bumps version exactly once, so the stored copy must still be the
+    // one this team was loaded from; also matching team.version let a concurrent edit be overwritten.
     const res = await this.teamModel
       .updateOne(
-        { id: team.id, version: { $in: [team.version, expectedVersion] } },
+        { id: team.id, version: team.version - 1 },
         {
           $set: {
             name: team.props.name,
@@ -196,7 +197,18 @@ export class MongooseTeamRepository implements ITeamRepository {
 
   // Active Memberships
   async saveActiveMembership(record: ActiveMembershipRecord): Promise<void> {
-    await this.membershipModel.create(record);
+    try {
+      await this.membershipModel.create(record);
+    } catch (err: unknown) {
+      if (isDuplicateKeyError(err)) {
+        throw new DomainException(
+          ErrorCode.STATE_CONFLICT,
+          'Bạn đã tham gia một đội thi trong cuộc thi này',
+          409,
+        );
+      }
+      throw err;
+    }
   }
 
   async findActiveMembership(competitionId: string, studentId: string): Promise<ActiveMembershipRecord | null> {
@@ -354,9 +366,8 @@ export class MongooseTeamRepository implements ITeamRepository {
       }
 
       // 2. Cập nhật Team với Optimistic Locking theo version
-      const expectedVersion = team.version - 1; // version đã increment trong entity addMember
       const teamUpdateRes = await this.teamModel.updateOne(
-        { id: team.id, version: { $in: [team.version, expectedVersion] } },
+        { id: team.id, version: team.version - 1 }, // version đã increment trong entity addMember
         {
           $set: {
             members: team.members as any,

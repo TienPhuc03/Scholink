@@ -230,8 +230,10 @@ export class TeamController {
     return this.teamUseCase.submitTeamConsent(reservationId, req.user.userId, dto);
   }
 
+  // Opportunity confirms over gRPC after it has stored the application; a student calling this
+  // would mark a team SUBMITTED without any application.
   @Post('submissions/:reservationId/confirm')
-  @Roles('STUDENT', 'ADMIN')
+  @Roles('ADMIN')
   @ApiOperation({ summary: 'Xác nhận nộp hồ sơ đội hoàn tất (Opportunity service / Worker)' })
   @ApiResponse({ status: 200, description: 'Hoàn tất nộp hồ sơ đội' })
   async confirmSubmission(@Param('reservationId') reservationId: string) {
@@ -242,8 +244,12 @@ export class TeamController {
   @Roles('STUDENT', 'ADMIN')
   @ApiOperation({ summary: 'Hủy phiên nộp hồ sơ đội và giải phóng khóa Roster Freeze' })
   @ApiResponse({ status: 200, description: 'Đã hủy phiên nộp và mở khóa đội' })
-  async abortSubmission(@Param('reservationId') reservationId: string) {
-    return this.teamUseCase.abortSubmission(reservationId);
+  async abortSubmission(
+    @Req() req: { user: AuthenticatedUser },
+    @Param('reservationId') reservationId: string,
+  ) {
+    const actorId = req.user.role === 'ADMIN' ? undefined : req.user.userId;
+    return this.teamUseCase.abortSubmission(reservationId, undefined, undefined, actorId);
   }
 
   @Delete(':id')

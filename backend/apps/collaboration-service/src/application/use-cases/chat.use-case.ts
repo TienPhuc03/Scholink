@@ -76,7 +76,12 @@ export class ChatUseCase {
 
     await this.assertMemberPermission(room, userId);
 
-    const messages = await this.chatRepo.findMessagesByRoom(roomId, query.afterSeq, query.limit);
+    const messages = await this.chatRepo.findMessagesByRoom(
+      roomId,
+      query.afterSeq,
+      query.limit,
+      query.beforeSeq,
+    );
     return {
       roomId,
       roomLastSeq: room.lastSeq,
@@ -154,6 +159,9 @@ export class ChatUseCase {
   }
 
   async createDirectRoom(callerId: string, targetUserId: string) {
+    if (typeof targetUserId !== 'string' || !targetUserId.trim()) {
+      throw new DomainException(ErrorCode.VALIDATION_ERROR, 'Thiếu targetUserId', 400);
+    }
     if (callerId === targetUserId) {
       throw new DomainException(ErrorCode.STATE_CONFLICT, 'Không thể tạo phòng chat với chính mình', 400);
     }
@@ -184,13 +192,18 @@ export class ChatUseCase {
     topic: string,
     action: 'subscribe' | 'publish',
   ): Promise<{ allowed: boolean; reason?: string }> {
-    // 1. Personal user topics: scholink/users/{userId}/#
-    if (topic.startsWith(`scholink/users/${userId}/`) || topic === `scholink/users/${userId}`) {
+    // Apps only listen: messages go through REST, so a client that could publish could forge a sender.
+    if (action === 'publish') {
+      return { allowed: false, reason: 'Clients cannot publish' };
+    }
+
+    // 1. Personal user topics: users/{userId}/# (what the app and the push publisher use) or scholink/users/{userId}/#
+    if (topic.startsWith(`users/${userId}/`) || topic.startsWith(`scholink/users/${userId}/`)) {
       return { allowed: true };
     }
 
     // 2. Chat Room topics: scholink/rooms/{roomId}/# or rooms/{roomId}/#
-    const roomMatch = topic.match(/(?:scholink\/)?rooms\/([^/]+)/);
+    const roomMatch = topic.match(/^(?:scholink\/)?rooms\/([^/]+)/);
     if (roomMatch) {
       const roomId = roomMatch[1];
       const room = await this.chatRepo.findRoomById(roomId);
@@ -213,12 +226,6 @@ export class ChatUseCase {
         if (!isMember) {
           return { allowed: false, reason: 'Membership revoked' };
         }
-      }
-
-      // Action control
-      if (action === 'publish') {
-        // Allow client to publish typing/presence or in-room signals; official messages go via REST
-        return { allowed: true };
       }
 
       return { allowed: true };

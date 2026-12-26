@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Param, Query, Req, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Body, HttpCode, Param, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtService } from '@nestjs/jwt';
 import { ChatUseCase } from '../application/use-cases/chat.use-case';
@@ -78,16 +78,22 @@ export class ChatController {
    */
   @Public()
   @Post('mqtt/auth')
+  @HttpCode(200) // EMQX ignores the answer of any other status (Nest's default for POST is 201)
   @ApiOperation({ summary: 'EMQX Webhook xác thực người dùng (MQTT Authentication)' })
   async mqttAuth(@Body() body: { username?: string; password?: string; clientid?: string }) {
     const token = body.password;
     if (!token) {
       return { result: 'deny' };
     }
+    // The backend's own publishers (MqttPushPublisher) sign in with this account and may use every topic.
+    const { MQTT_USERNAME: serviceUser, MQTT_PASSWORD: servicePassword } = process.env;
+    if (serviceUser && servicePassword && body.username === serviceUser) {
+      return token === servicePassword ? { result: 'allow', is_superuser: true } : { result: 'deny' };
+    }
     try {
-      const payload = this.jwtService.verify<{ sub?: string; userId?: string }>(token);
+      const payload = this.jwtService.verify<{ sub?: string; userId?: string; typ?: string }>(token);
       const userId = payload.sub || payload.userId;
-      if (userId && (!body.username || body.username === userId)) {
+      if (payload.typ !== 'refresh' && userId && (!body.username || body.username === userId)) {
         return { result: 'allow', user_id: userId };
       }
       return { result: 'deny' };
@@ -102,6 +108,7 @@ export class ChatController {
    */
   @Public()
   @Post('mqtt/acl')
+  @HttpCode(200)
   @ApiOperation({ summary: 'EMQX Webhook phân quyền truy cập Topic (MQTT ACL: kiểm tra phòng & thu hồi membership)' })
   async mqttAcl(
     @Body() body: { username?: string; clientid?: string; topic?: string; action?: 'subscribe' | 'publish' },

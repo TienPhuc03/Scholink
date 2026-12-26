@@ -135,26 +135,22 @@ export class ChatOutboxWorkerService implements OnModuleInit, OnModuleDestroy {
     const notiUrl = this.configService.get<string>('NOTIFICATION_SERVICE_URL', 'http://localhost:3005');
     const payload = record.payload;
 
-    try {
-      if (process.env.NODE_ENV !== 'test') {
-        await fetch(`${notiUrl}/api/v1/notifications/transactional`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            userId: payload.userId,
-            businessKey: payload.businessKey,
-            type: payload.type,
-            title: payload.title,
-            body: payload.body,
-            refUrl: payload.refUrl,
-          }),
-        }).catch((err) => {
-          this.logger.warn(`[OutboxWorker] Lỗi gửi thông báo transactional: ${err.message}`);
-        });
-      }
-    } catch {
-      // Fail-safe notification dispatch
-    }
+    if (process.env.NODE_ENV === 'test') return;
+    // Errors propagate: the outbox retries, and businessKey keeps the retry from notifying twice.
+    const res = await fetch(`${notiUrl}/api/v1/notifications/transactional`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userId: payload.userId,
+        businessKey: payload.businessKey,
+        type: payload.type,
+        title: payload.title,
+        body: payload.body,
+        refUrl: payload.refUrl,
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) throw new Error(`Notification Service trả ${res.status}`);
   }
 
   /**
