@@ -76,17 +76,20 @@ export class MongooseOpportunityRepository implements IOpportunityRepository {
     // BR11: closed at the deadline instant, so "open" means strictly after now.
     if (filter.openOnly) and.push({ registerDeadline: { $gt: filter.now ?? new Date() } });
 
-    // Keyset pagination on (registerDeadline, id): the next page starts right after the cursor.
+    // Keyset pagination on (isPromoted, registerDeadline, id), the sort order below: the next page
+    // starts right after the cursor. After a promoted item come the rest of them, then all others.
     const cursor = PaginationHelper.decodeCursor<OpportunityCursor>(filter.cursor);
     if (cursor?.d && cursor?.id) {
       const after = new Date(cursor.d);
       if (!isNaN(after.getTime())) {
-        and.push({
+        const later = {
           $or: [
             { registerDeadline: { $gt: after } },
             { registerDeadline: after, id: { $gt: String(cursor.id) } },
           ],
-        });
+        };
+        const notPromoted = { isPromoted: { $ne: true } };
+        and.push(cursor.p ? { $or: [{ isPromoted: true, ...later }, notPromoted] } : { ...notPromoted, ...later });
       }
     }
 

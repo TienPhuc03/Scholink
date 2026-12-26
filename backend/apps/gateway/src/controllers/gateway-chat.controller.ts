@@ -9,7 +9,7 @@ import {
   Headers,
   HttpException,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiQuery } from '@nestjs/swagger';
 import { JwtAuthGuard, Public } from '@shared';
 
 const COLLAB_URL = () => process.env.COLLABORATION_SERVICE_URL || 'http://localhost:3003';
@@ -43,6 +43,7 @@ export class GatewayChatController {
 
   @Post('direct-rooms')
   @ApiOperation({ summary: 'Tạo hoặc mở phòng chat trực tiếp 1-1' })
+  @ApiBody({ schema: { type: 'object', example: { targetUserId: 'ID_NGUOI_NHAN' } } })
   @ApiResponse({ status: 201, description: 'Phòng chat 1-1' })
   async createDirectRoom(
     @Headers('authorization') auth: string,
@@ -60,18 +61,21 @@ export class GatewayChatController {
 
   @Get('rooms/:id/messages')
   @ApiOperation({ summary: 'Lấy tin nhắn trong phòng theo seq và cursor' })
-  @ApiQuery({ name: 'limit', required: false, type: Number })
+  @ApiQuery({ name: 'limit', required: false, type: Number, example: 20 })
   @ApiQuery({ name: 'afterSeq', required: false, type: Number })
+  @ApiQuery({ name: 'beforeSeq', required: false, type: Number, description: 'Trang tin cũ hơn seq này' })
   @ApiResponse({ status: 200, description: 'Danh sách tin nhắn theo thứ tự seq' })
   async getMessages(
     @Param('id') roomId: string,
     @Headers('authorization') auth: string,
     @Query('limit') limit?: number,
     @Query('afterSeq') afterSeq?: number,
+    @Query('beforeSeq') beforeSeq?: number,
   ) {
     const query = new URLSearchParams();
     if (limit) query.set('limit', String(limit));
     if (afterSeq) query.set('afterSeq', String(afterSeq));
+    if (beforeSeq) query.set('beforeSeq', String(beforeSeq));
     return forwardCollab(`/api/v1/chats/rooms/${roomId}/messages?${query.toString()}`, {
       headers: { Authorization: auth },
     });
@@ -79,6 +83,12 @@ export class GatewayChatController {
 
   @Post('rooms/:id/messages')
   @ApiOperation({ summary: 'Gửi tin nhắn vào phòng chat (monotonic seq, deduplication clientMsgId)' })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      example: { content: 'Chào cả đội, mình đang test chat trên Swagger.' },
+    },
+  })
   @ApiResponse({ status: 201, description: 'Gửi tin nhắn thành công' })
   async sendMessage(
     @Param('id') roomId: string,
@@ -97,6 +107,7 @@ export class GatewayChatController {
 
   @Post('rooms/:id/read')
   @ApiOperation({ summary: 'Đánh dấu đã đọc tin nhắn trong phòng' })
+  @ApiBody({ schema: { type: 'object', example: { lastReadSeq: 1 } } })
   @ApiResponse({ status: 200, description: 'Đã cập nhật vị trí đọc' })
   async markRead(
     @Param('id') roomId: string,

@@ -171,25 +171,30 @@ class _NotificationInboxViewState extends State<NotificationInboxView> {
     required bool selected,
     required VoidCallback onTap,
   }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: selected ? const Color(0xFF4F46E5) : Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: selected ? const Color(0xFF4F46E5) : const Color(0xFFE2E8F0),
-            width: 0.8,
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            color: selected ? const Color(0xFF4F46E5) : Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color:
+                  selected ? const Color(0xFF4F46E5) : const Color(0xFFE2E8F0),
+              width: 0.8,
+            ),
           ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-            color: selected ? Colors.white : const Color(0xFF1F2937),
-            letterSpacing: -0.1,
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+              color: selected ? Colors.white : const Color(0xFF1F2937),
+              letterSpacing: -0.1,
+            ),
           ),
         ),
       ),
@@ -427,16 +432,6 @@ class _NotificationTile extends StatelessWidget {
                         ),
                       ),
                   ],
-                ),
-              ),
-
-              // Trailing overflow dots
-              const Padding(
-                padding: EdgeInsets.only(top: 4, left: 4),
-                child: Icon(
-                  Icons.more_horiz_rounded,
-                  size: 16,
-                  color: Color(0xFF94A3B8),
                 ),
               ),
             ],

@@ -301,6 +301,7 @@ async function runE2ETests() {
           name: 'IELTS Academic',
           score: '7.5',
           issuedDate: '2025-01-15T00:00:00.000Z',
+          assetId: cvAssetId, // proof file is required for a new certificate
         },
       ],
       achievements: ['Học bổng Khuyến khích Học tập'],

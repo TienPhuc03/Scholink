@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/errors/failures.dart';
@@ -114,6 +115,19 @@ class _OpportunityDetailViewState extends State<OpportunityDetailView> {
           duration: const Duration(seconds: 3)));
   }
 
+  Future<void> _shareOpportunity() async {
+    final String? url = _opp.sourceUrl?.trim();
+    final bool hasUrl = url != null && url.isNotEmpty;
+    final String value = hasUrl ? url : _opp.title;
+    await Clipboard.setData(ClipboardData(text: value));
+    if (!mounted) return;
+    _snack(
+      hasUrl
+          ? 'Đã sao chép liên kết: $value'
+          : 'Đã sao chép tên cơ hội: $value',
+    );
+  }
+
   Future<void> _toggleBookmark() async {
     if (widget.isGuest) {
       if (widget.onBookmarkNeedsLogin != null) {
@@ -204,10 +218,11 @@ class _OpportunityDetailViewState extends State<OpportunityDetailView> {
           ),
           // Share Action
           IconButton(
+            key: const Key('detail_share'),
             icon: const Icon(Icons.ios_share_rounded,
                 color: Color(0xFF0F172A), size: 22),
             tooltip: 'Chia sẻ cơ hội',
-            onPressed: () => _snack('Đã sao chép liên kết cơ hội.'),
+            onPressed: _shareOpportunity,
           ),
           const SizedBox(width: 4),
         ],
@@ -467,8 +482,11 @@ class _OpportunityDetailViewState extends State<OpportunityDetailView> {
     final String deadlineText = deadline.isDueToday
         ? 'Hôm nay, 23:59'
         : (deadline.isExpired ? 'Đã hết hạn' : deadline.formattedDate);
-    final String modeText =
-        _opp.isTeamCompetition ? 'Thi theo đội' : 'Cá nhân';
+    final String modeText = _opp.isTeamCompetition
+        ? 'Thi theo đội'
+        : (_opp.isCompetition
+            ? 'Cá nhân'
+            : (_opp.isExternal ? 'Nguồn ngoài' : 'Nộp trực tuyến'));
     final String locationText =
         _opp.tags.isNotEmpty ? _opp.tags.first : 'Toàn quốc';
 
@@ -679,16 +697,56 @@ class _OpportunityDetailViewState extends State<OpportunityDetailView> {
     final String deadlineValue = deadline.formattedDate.isNotEmpty
         ? deadline.formattedDate
         : 'Đang cập nhật';
-    final String audienceValue = _opp.tags.length > 1
-        ? _opp.tags[1]
-        : (_opp.eligibilityRules.isNotEmpty
-            ? _opp.eligibilityRules.first
-            : 'Sinh viên đại học & cao đẳng');
-    final String modeDetail = _opp.isTeamCompetition
-        ? 'Theo đội (3 thành viên)'
-        : 'Thi cá nhân';
+    final String? audienceValue = _opp.eligibilityRules.isNotEmpty
+        ? _opp.eligibilityRules.first
+        : (_opp.tags.length > 1 ? _opp.tags[1] : null);
+    final String? modeDetail = _opp.isTeamCompetition
+        ? 'Thi theo đội'
+        : ((_opp.competitionMode ?? '').trim().isNotEmpty
+            ? (_opp.competitionMode!.toUpperCase() == 'INDIVIDUAL'
+                ? 'Thi cá nhân'
+                : _opp.competitionMode!.trim())
+            : (_opp.isCompetition ? 'Thi cá nhân' : null));
+    final String? rewardValue = _opp.reward;
     final String locationValue =
         _opp.tags.isNotEmpty ? _opp.tags.first : 'Toàn quốc';
+
+    final List<Widget> rows = <Widget>[
+      _buildInfoRow(
+        icon: Icons.calendar_today_outlined,
+        label: 'Hạn đăng ký',
+        value: deadlineValue,
+      ),
+      if (rewardValue != null)
+        _buildInfoRow(
+          icon: Icons.workspace_premium_outlined,
+          label: 'Giá trị',
+          value: rewardValue,
+        ),
+      if (audienceValue != null)
+        _buildInfoRow(
+          icon: Icons.people_outline_rounded,
+          label: 'Đối tượng',
+          value: audienceValue,
+        ),
+      if (modeDetail != null)
+        _buildInfoRow(
+          icon: Icons.groups_outlined,
+          label: 'Hình thức thi',
+          value: modeDetail,
+        ),
+      _buildInfoRow(
+        icon: Icons.location_on_outlined,
+        label: 'Phạm vi',
+        value: locationValue,
+      ),
+    ];
+
+    final List<Widget> spaced = <Widget>[];
+    for (int i = 0; i < rows.length; i++) {
+      if (i > 0) spaced.add(const Divider(height: 20, color: Color(0xFFF1F5F9)));
+      spaced.add(rows[i]);
+    }
 
     return Container(
       margin: const EdgeInsets.only(top: 12),
@@ -705,33 +763,7 @@ class _OpportunityDetailViewState extends State<OpportunityDetailView> {
           ),
         ],
       ),
-      child: Column(
-        children: <Widget>[
-          _buildInfoRow(
-            icon: Icons.calendar_today_outlined,
-            label: 'Hạn đăng ký',
-            value: deadlineValue,
-          ),
-          const Divider(height: 20, color: Color(0xFFF1F5F9)),
-          _buildInfoRow(
-            icon: Icons.people_outline_rounded,
-            label: 'Đối tượng',
-            value: audienceValue,
-          ),
-          const Divider(height: 20, color: Color(0xFFF1F5F9)),
-          _buildInfoRow(
-            icon: Icons.groups_outlined,
-            label: 'Hình thức thi',
-            value: modeDetail,
-          ),
-          const Divider(height: 20, color: Color(0xFFF1F5F9)),
-          _buildInfoRow(
-            icon: Icons.location_on_outlined,
-            label: 'Phạm vi',
-            value: locationValue,
-          ),
-        ],
-      ),
+      child: Column(children: spaced),
     );
   }
 

@@ -185,7 +185,7 @@ class TeamRepository {
         data: <String, dynamic>{
           'competitionId': competitionId,
           'name': trimmedName,
-          'description': description?.trim(),
+          if (description != null) 'description': description.trim(),
           'minSize': minSize,
           'maxSize': maxSize,
           if (avatarUrl != null && avatarUrl.trim().isNotEmpty)

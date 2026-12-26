@@ -115,6 +115,7 @@ class _ScholinkAppState extends State<ScholinkApp> {
   _TabViewModels get _tabs => _tabViewModels ??= _TabViewModels();
 
   void _resetTabViewModels() {
+    _tabViewModels?.endSession();
     _tabViewModels = null;
   }
 
@@ -657,8 +658,9 @@ class _ScholinkAppState extends State<ScholinkApp> {
     );
   }
 
-  void _openWallet() {
-    _nav.push<void>(
+  /// Completes when the wallet is closed, so Passport can reload what was bought there.
+  Future<void> _openWallet() {
+    return _nav.push<void>(
       MaterialPageRoute<void>(
         settings: const RouteSettings(name: AppRoutes.wallet),
         builder: (_) => WalletView(
@@ -835,7 +837,7 @@ class _ScholinkAppState extends State<ScholinkApp> {
 
   Widget _buildLoginView() {
     return LoginView(
-      viewModel: sl<LoginViewModel>(),
+      viewModel: _tabs.login,
       onLoginSuccess: _onLoginSuccess,
       onEmailNotVerified: _verifyEmailAfterLogin,
       onNavigateToGuest: _onEnterGuestMode,
@@ -1013,7 +1015,14 @@ class _UnreadBadge extends StatelessWidget {
 class _TabViewModels {
   late final OpportunityViewModel opportunity = sl<OpportunityViewModel>();
   late final TeamViewModel team = sl<TeamViewModel>();
-  late final ChatViewModel chat = sl<ChatViewModel>();
   late final NotificationViewModel notification = sl<NotificationViewModel>();
   late final PassportViewModel passport = sl<PassportViewModel>();
+  // Kept across rebuilds too: a new one would drop the error or progress of a running login.
+  late final LoginViewModel login = sl<LoginViewModel>();
+
+  ChatViewModel? _chat;
+  ChatViewModel get chat => _chat ??= sl<ChatViewModel>();
+
+  /// The open room polls and listens on its own; without this it goes on as the next account.
+  void endSession() => _chat?.endSession();
 }

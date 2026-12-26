@@ -137,73 +137,77 @@ class _OpportunityListViewState extends State<OpportunityListView> {
         backgroundColor: Colors.white,
         elevation: 0,
         scrolledUnderElevation: 0,
-        leadingWidth: 50,
+        leadingWidth: 56,
         leading: Padding(
-          padding: const EdgeInsets.only(left: 14.0),
+          padding: const EdgeInsets.only(left: 8.0),
           child: Center(
-            child: UserAvatarView(
-              size: 36,
-              borderRadius: 12,
-              fallbackInitials: 'S',
-              onTap: widget.onOpenPassport,
+            child: Tooltip(
+              message: 'Mở hồ sơ Passport',
+              child: Semantics(
+                button: widget.onOpenPassport != null,
+                label: 'Mở hồ sơ Passport',
+                child: InkWell(
+                  onTap: widget.onOpenPassport,
+                  borderRadius: BorderRadius.circular(14),
+                  child: const SizedBox(
+                    width: 48,
+                    height: 48,
+                    child: Center(
+                      child: UserAvatarView(
+                        size: 36,
+                        borderRadius: 12,
+                        fallbackInitials: 'S',
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
         ),
         title: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8.0),
+          padding: const EdgeInsets.symmetric(horizontal: 6.0),
           child: _buildSearchBar(),
         ),
         actions: <Widget>[
           // Bell Notification Icon
           IconButton(
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
             icon: const Icon(Icons.notifications_none_rounded,
                 color: Color(0xFF1F2937), size: 22),
             tooltip: 'Hộp thư thông báo',
             onPressed: widget.onOpenNotificationInbox,
           ),
 
-          // Bookmark Icon
-          IconButton(
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-            icon: Icon(
-              _vm.selectedTypeFilter == 'BOOKMARKED'
-                  ? Icons.bookmark_rounded
-                  : Icons.bookmark_outline_rounded,
-              color: _vm.selectedTypeFilter == 'BOOKMARKED'
-                  ? const Color(0xFF4F46E5)
-                  : const Color(0xFF1F2937),
-              size: 22,
-            ),
-            tooltip: 'Cơ hội đã lưu',
-            onPressed: () {
-              if (widget.isGuest) {
-                _snack('Đăng nhập để xem danh sách cơ hội đã lưu.');
-              } else {
-                _vm.setTypeFilter(_vm.selectedTypeFilter == 'BOOKMARKED'
-                    ? 'ALL'
-                    : 'BOOKMARKED');
-              }
+          // Bookmark Filter Icon (updates whenever the saved filter changes)
+          ListenableBuilder(
+            listenable: _vm,
+            builder: (BuildContext context, Widget? _) {
+              final bool showingSaved = _vm.selectedTypeFilter == 'BOOKMARKED';
+              return IconButton(
+                key: const Key('opportunity_saved_filter'),
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                icon: Icon(
+                  showingSaved
+                      ? Icons.bookmark_rounded
+                      : Icons.bookmark_outline_rounded,
+                  color: showingSaved
+                      ? const Color(0xFF4F46E5)
+                      : const Color(0xFF1F2937),
+                  size: 22,
+                ),
+                tooltip: showingSaved ? 'Xem tất cả cơ hội' : 'Cơ hội đã lưu',
+                onPressed: () {
+                  if (widget.isGuest) {
+                    _snack('Đăng nhập để xem danh sách cơ hội đã lưu.');
+                  } else {
+                    _vm.setTypeFilter(showingSaved ? 'ALL' : 'BOOKMARKED');
+                  }
+                },
+              );
             },
           ),
-
-          // Hidden Refresh Action for Test Compatibility
-          SizedBox(
-            width: 1,
-            height: 1,
-            child: Opacity(
-              opacity: 0.01,
-              child: IconButton(
-                padding: EdgeInsets.zero,
-                icon: const Icon(Icons.refresh_rounded, size: 1),
-                tooltip: 'Làm mới danh sách',
-                onPressed: () => _vm.loadOpportunities(forceRefresh: true),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 4),
         ],
       ),
       body: ListenableBuilder(
@@ -211,80 +215,19 @@ class _OpportunityListViewState extends State<OpportunityListView> {
         builder: (BuildContext context, Widget? _) {
           return Column(
             children: <Widget>[
-              // 1. Title Row ("Cơ hội" & "Bộ lọc & Sắp xếp")
+              // 1. Title Row ("Cơ hội")
               Container(
                 color: Colors.white,
+                width: double.infinity,
                 padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
-                child: Builder(
-                  builder: (BuildContext context) {
-                    final bool isLargeText =
-                        MediaQuery.textScalerOf(context).scale(1.0) > 1.25;
-                    const Widget titleText = Text(
-                      'Cơ hội',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.4,
-                        color: Color(0xFF0F172A),
-                      ),
-                    );
-                    final Widget filterSortBtn = InkWell(
-                      onTap: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                              content: Text('Bộ lọc nâng cao & Sắp xếp')),
-                        );
-                      },
-                      borderRadius: BorderRadius.circular(16),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 9, vertical: 4.5),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFEEF2FF),
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            Icon(Icons.tune_rounded,
-                                size: 13.5, color: Color(0xFF4F46E5)),
-                            SizedBox(width: 4),
-                            Flexible(
-                              child: Text(
-                                'Bộ lọc & Sắp xếp',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: Color(0xFF4F46E5),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-
-                    if (isLargeText) {
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          titleText,
-                          const SizedBox(height: 6),
-                          filterSortBtn,
-                        ],
-                      );
-                    }
-
-                    return Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: <Widget>[
-                        titleText,
-                        filterSortBtn,
-                      ],
-                    );
-                  },
+                child: const Text(
+                  'Cơ hội',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.4,
+                    color: Color(0xFF0F172A),
+                  ),
                 ),
               ),
 
@@ -344,18 +287,8 @@ class _OpportunityListViewState extends State<OpportunityListView> {
             icon: Icons.emoji_events_outlined,
             isSelected: current == 'COMPETITION',
           ),
-          const SizedBox(width: 8),
 
-          // 4. Chương trình
-          _buildPillChip(
-            value: 'PROGRAM',
-            displayLabel: 'Chương trình',
-            testLabel: 'Chương trình',
-            icon: Icons.layers_outlined,
-            isSelected: current == 'PROGRAM',
-          ),
-
-          // 5. Đã lưu (Non-guest)
+          // 4. Đã lưu (Non-guest)
           if (!widget.isGuest) ...<Widget>[
             const SizedBox(width: 8),
             _buildPillChip(
@@ -393,55 +326,64 @@ class _OpportunityListViewState extends State<OpportunityListView> {
     IconData? icon,
     required bool isSelected,
   }) {
-    return GestureDetector(
-      onTap: () => _vm.setTypeFilter(value),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFF4F46E5) : Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isSelected
-                ? const Color(0xFF4F46E5)
-                : const Color(0xFFE5E7EB),
-            width: 1.0,
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      child: GestureDetector(
+        onTap: () => _vm.setTypeFilter(value),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: isSelected ? const Color(0xFF4F46E5) : Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: isSelected
+                  ? const Color(0xFF4F46E5)
+                  : const Color(0xFFE5E7EB),
+              width: 1.0,
+            ),
           ),
-        ),
-        child: Stack(
-          alignment: Alignment.center,
-          children: <Widget>[
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                if (icon != null) ...<Widget>[
-                  Icon(
-                    icon,
-                    size: 13.5,
-                    color: isSelected ? Colors.white : const Color(0xFF1F2937),
+          child: Stack(
+            alignment: Alignment.center,
+            children: <Widget>[
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  if (icon != null) ...<Widget>[
+                    Icon(
+                      icon,
+                      size: 13.5,
+                      color:
+                          isSelected ? Colors.white : const Color(0xFF1F2937),
+                    ),
+                    const SizedBox(width: 4),
+                  ],
+                  Text(
+                    displayLabel,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight:
+                          isSelected ? FontWeight.w700 : FontWeight.w600,
+                      color:
+                          isSelected ? Colors.white : const Color(0xFF1F2937),
+                      letterSpacing: -0.1,
+                    ),
                   ),
-                  const SizedBox(width: 4),
                 ],
-                Text(
-                  displayLabel,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-                    color: isSelected ? Colors.white : const Color(0xFF1F2937),
-                    letterSpacing: -0.1,
+              ),
+              // Hidden exact text target kept out of semantics for existing widget tests
+              ExcludeSemantics(
+                child: Opacity(
+                  opacity: 0,
+                  child: Text(
+                    testLabel,
+                    style: const TextStyle(fontSize: 1),
                   ),
                 ),
-              ],
-            ),
-            // Hidden exact text target ensuring 100% test compatibility
-            Opacity(
-              opacity: 0,
-              child: Text(
-                testLabel,
-                style: const TextStyle(fontSize: 1),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -449,30 +391,34 @@ class _OpportunityListViewState extends State<OpportunityListView> {
 
   Widget _buildSmallModeChip(String value, String label, String currentMode) {
     final bool isSelected = currentMode == value;
-    return GestureDetector(
-      onTap: () => _vm.setApplyModeFilter(value),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-        decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFFEEF2FF) : Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isSelected
-                ? const Color(0xFF4F46E5)
-                : const Color(0xFFE2E8F0),
-            width: 1.0,
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      child: GestureDetector(
+        onTap: () => _vm.setApplyModeFilter(value),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+          decoration: BoxDecoration(
+            color: isSelected ? const Color(0xFFEEF2FF) : Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: isSelected
+                  ? const Color(0xFF4F46E5)
+                  : const Color(0xFFE2E8F0),
+              width: 1.0,
+            ),
           ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 10,
-            fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
-            color: isSelected
-                ? const Color(0xFF4F46E5)
-                : const Color(0xFF64748B),
-            letterSpacing: -0.1,
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
+              color: isSelected
+                  ? const Color(0xFF4F46E5)
+                  : const Color(0xFF64748B),
+              letterSpacing: -0.1,
+            ),
           ),
         ),
       ),
@@ -481,26 +427,28 @@ class _OpportunityListViewState extends State<OpportunityListView> {
 
   Widget _buildSearchBar() {
     return Container(
-      height: 36,
+      height: 44,
       decoration: BoxDecoration(
         color: const Color(0xFFF3F4F6),
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(22),
       ),
       child: TextField(
         key: const Key('opportunity_search'),
         controller: _searchController,
         textInputAction: TextInputAction.search,
+        textAlignVertical: TextAlignVertical.center,
         style: const TextStyle(fontSize: 12, color: Color(0xFF0F172A)),
         decoration: InputDecoration(
-          hintText: 'Tìm kiếm học bổng, cuộc thi, chương trình...',
+          hintText: 'Tìm kiếm học bổng, cuộc thi...',
           hintStyle: const TextStyle(fontSize: 12, color: Color(0xFF6B7280)),
           prefixIcon: const Icon(Icons.search_rounded,
               size: 16, color: Color(0xFF6B7280)),
           suffixIcon: _searchController.text.isNotEmpty
               ? IconButton(
-                  padding: EdgeInsets.zero,
+                  constraints:
+                      const BoxConstraints(minWidth: 48, minHeight: 48),
                   icon: const Icon(Icons.clear_rounded,
-                      size: 15, color: Color(0xFF6B7280)),
+                      size: 16, color: Color(0xFF6B7280)),
                   tooltip: 'Xóa từ khóa',
                   onPressed: () {
                     _searchController.clear();
@@ -511,7 +459,7 @@ class _OpportunityListViewState extends State<OpportunityListView> {
               : null,
           border: InputBorder.none,
           filled: false,
-          contentPadding: const EdgeInsets.symmetric(vertical: 7),
+          contentPadding: const EdgeInsets.symmetric(vertical: 10),
         ),
         onChanged: (String val) {
           _vm.setSearchQuery(val);

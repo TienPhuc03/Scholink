@@ -19,11 +19,13 @@ export interface IChatRepository {
   findRoomByRefId(refId: string): Promise<ChatRoom | null>;
   findRoomsByUser(userId: string): Promise<ChatRoom[]>;
   saveRoom(room: ChatRoom): Promise<void>;
+  /** Saves name and participants only; the message counter is owned by saveMessageWithOutboxInTransaction. */
   updateRoom(room: ChatRoom): Promise<void>;
 
   // Monotonic seq and atomic message persistence in transaction
   findMessageByClientMsgId(roomId: string, senderId: string, clientMsgId: string): Promise<Message | null>;
-  findMessagesByRoom(roomId: string, afterSeq?: number, limit?: number): Promise<Message[]>;
+  /** Oldest first. afterSeq: the messages right after it; otherwise the newest ones (before beforeSeq). */
+  findMessagesByRoom(roomId: string, afterSeq?: number, limit?: number, beforeSeq?: number): Promise<Message[]>;
   saveMessageWithOutboxInTransaction(
     roomId: string,
     senderId: string,

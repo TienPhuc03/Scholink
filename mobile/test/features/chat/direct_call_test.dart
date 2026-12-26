@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:scholink_mobile/features/chat/direct_call_view.dart';
-import 'package:scholink_mobile/features/chat/incoming_call_dialog.dart';
 import 'package:scholink_mobile/features/chat/video_call_view.dart';
 
 void main() {

@@ -1,8 +1,8 @@
 import { NestFactory } from '@nestjs/core';
-import { INestApplication, Logger } from '@nestjs/common';
-import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { Logger } from '@nestjs/common';
 import { json, urlencoded } from 'express';
 import { GatewayModule } from './gateway.module';
+import { configureGatewaySwagger, isGatewaySwaggerEnabled } from './gateway-swagger';
 import { GlobalExceptionFilter, CorrelationIdInterceptor } from '@shared';
 
 async function bootstrap() {
@@ -36,39 +36,19 @@ async function bootstrap() {
   app.useGlobalFilters(new GlobalExceptionFilter());
   app.enableShutdownHooks();
 
-  if (!production) {
-    configureSwagger(app);
+  if (isGatewaySwaggerEnabled(process.env)) {
+    configureGatewaySwagger(app, !production);
     logger.log('Gateway Swagger UI: /docs');
   }
 
   const port = process.env.GATEWAY_PORT || 3000;
-  await app.listen(port);
+  const host = process.env.GATEWAY_HOST;
+  if (host) {
+    await app.listen(port, host);
+  } else {
+    await app.listen(port);
+  }
   logger.log(`🚀 Scholink API Gateway running on: http://localhost:${port}`);
-}
-
-function configureSwagger(app: INestApplication) {
-  const config = new DocumentBuilder()
-    .setTitle('Scholink Microservices API Gateway')
-    .setDescription(
-      'Cổng API Gateway điều phối 5 Microservices nghiệp vụ: Identity (3001), Opportunity (3002), Collaboration (3003), Billing (3004), Notification (3005).',
-    )
-    .setVersion('3.2')
-    .addBearerAuth()
-    .addTag('Gateway Health', 'Kiểm tra trạng thái Gateway & Microservices')
-    .addTag('Auth (Identity Service)', 'Đăng ký, đăng nhập, phân quyền, refresh token')
-    .addTag('Profile & Passport (Identity Service)', 'Hồ sơ Passport, độ hoàn thiện, Consent snapshot')
-    .addTag('Opportunity Catalog (Opportunity Service)', 'Danh mục học bổng & cuộc thi, bộ lọc cursor-based')
-    .addTag('Application (Opportunity Service)', 'Nộp hồ sơ ứng tuyển, rút hồ sơ, quản lý trạng thái')
-    .addTag('Team & Collaboration (Collaboration Service)', 'Tạo đội thi, tìm đồng đội Team-Up, gia nhập đội')
-    .addTag('Chat & Messages (Collaboration Service)', 'Phòng chat đội thi, tin nhắn trực tiếp')
-    .addTag('Wallet & Billing (Billing Service)', 'Ví VND, nạp tiền sandbox, mua gói SKU Plus/Boost')
-    .addTag('Notifications (Notification Service)', 'Thông báo trong ứng dụng, nhắc hạn deadline')
-    .build();
-
-  const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('docs', app, document, {
-    swaggerOptions: { persistAuthorization: true },
-  });
 }
 
 bootstrap();

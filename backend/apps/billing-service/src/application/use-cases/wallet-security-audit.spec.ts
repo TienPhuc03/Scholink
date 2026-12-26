@@ -174,7 +174,10 @@ describe('Billing & Wallet Security Audit (#1, #7, #8, #10, #11, #12)', () => {
       walletRepo,
       { findById: jest.fn(), findByOrderCode: jest.fn(), save: jest.fn(), update: jest.fn() },
       undefined,
-      { create: jest.fn(async (docs) => purchases.push(...docs)) } as any,
+      {
+        create: jest.fn(async (docs) => purchases.push(...docs)),
+        find: () => ({ lean: () => ({ exec: async () => purchases }) }),
+      } as any,
       { create: jest.fn(async (docs) => holds.push(...docs)) } as any,
       { create: jest.fn(async (docs) => ledgers.push(...docs)) } as any,
     );

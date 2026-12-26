@@ -29,6 +29,6 @@ abstract final class AppColors {
   // Typography Colors (Design System: #111827)
   static const Color textPrimary = Color(0xFF111827);
   static const Color textSecondary = Color(0xFF4B5563);
-  static const Color textMuted = Color(0xFF9CA3AF);
+  static const Color textMuted = Color(0xFF6B7280);
   static const Color textOnPrimary = Color(0xFFFFFFFF);
 }

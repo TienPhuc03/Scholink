@@ -1,6 +1,9 @@
 import * as http from 'http';
 import { AddressInfo } from 'net';
 import { PassThrough } from 'stream';
+import { Reflector } from '@nestjs/core';
+import { JwtService } from '@nestjs/jwt';
+import { RateLimitGuard } from '@shared';
 import { ReverseProxyMiddleware } from './proxy.middleware';
 
 describe('ReverseProxyMiddleware body forwarding', () => {
@@ -62,5 +65,41 @@ describe('ReverseProxyMiddleware body forwarding', () => {
   it('forwards a non-empty JSON body unchanged', async () => {
     await proxy('{"message":"hi"}', { message: 'hi' });
     expect(received).toEqual([{ body: '{"message":"hi"}', contentLength: '16' }]);
+  });
+});
+
+describe('ReverseProxyMiddleware rate limit', () => {
+  const jwt = new JwtService({ secret: 'rate-limit-test-secret-0123456789' });
+
+  /** Status after [count] requests from one IP; undefined = passed the limit check. */
+  async function lastStatus(middleware: ReverseProxyMiddleware, authorization: string, count: number) {
+    let status: number | undefined;
+    for (let i = 0; i < count; i++) {
+      status = undefined;
+      const req: any = { method: 'GET', originalUrl: '/api/v1/teams/me', path: '/', ip: '203.0.113.7', headers: { authorization }, readableEnded: true };
+      const res: any = { setHeader: jest.fn(), status: (s: number) => ((status = s), res), json: jest.fn() };
+      // Port 9 is closed: a request that passes the limit ends as 503.
+      process.env.COLLABORATION_SERVICE_URL = 'http://127.0.0.1:9';
+      await new Promise<void>((resolve) => {
+        res.json = () => resolve();
+        void middleware.use(req, res, jest.fn());
+      });
+    }
+    delete process.env.COLLABORATION_SERVICE_URL;
+    return status;
+  }
+
+  it('counts students behind one IP separately, but forged tokens together', async () => {
+    const middleware = new ReverseProxyMiddleware(new RateLimitGuard(new Reflector()), jwt);
+    const token = (sub: string) => `Bearer ${jwt.sign({ sub, typ: 'access' })}`;
+    expect(await lastStatus(middleware, token('a'), 121)).toBe(429);
+    expect(await lastStatus(middleware, token('b'), 1)).toBe(503);
+
+    const forger = new JwtService({ secret: 'someone-elses-secret-0123456789abc' });
+    let status: number | undefined;
+    for (let i = 0; i < 121; i++) {
+      status = await lastStatus(middleware, `Bearer ${forger.sign({ sub: `x${i}`, typ: 'access' })}`, 1);
+    }
+    expect(status).toBe(429);
   });
 });

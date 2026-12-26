@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/constants/app_colors.dart';
+import '../../core/viewmodels/base_viewmodel.dart';
 import 'wallet_model.dart';
 import 'wallet_viewmodel.dart';
 
@@ -27,14 +29,31 @@ class _WalletViewState extends State<WalletView> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      widget.viewModel.loadWallet();
+      if (mounted) {
+        unawaited(widget.viewModel.loadWallet());
+      }
     });
   }
 
   @override
   void dispose() {
+    widget.viewModel.dispose();
     _customAmountController.dispose();
     super.dispose();
+  }
+
+  Future<void> _handleRefresh() async {
+    final bool hadWallet = widget.viewModel.wallet != null;
+    await widget.viewModel.loadWallet();
+    if (!mounted) return;
+    if (hadWallet && widget.viewModel.errorMessage != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(widget.viewModel.errorMessage!),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    }
   }
 
   Future<void> _handleTopup() async {
@@ -53,7 +72,16 @@ class _WalletViewState extends State<WalletView> {
     }
 
     final TopupOrderModel? order = await widget.viewModel.createTopup(amount, provider: 'PAYOS');
-    if (!mounted || order == null) return;
+    if (!mounted) return;
+    if (order == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(widget.viewModel.errorMessage ?? 'Không thể tạo đơn nạp tiền.'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return;
+    }
 
     _showVietQrBottomSheet(order);
   }
@@ -103,6 +131,7 @@ class _WalletViewState extends State<WalletView> {
                         ),
                       ),
                       IconButton(
+                        tooltip: 'Đóng',
                         icon: const Icon(Icons.close),
                         onPressed: () {
                           widget.viewModel.stopPolling();
@@ -208,9 +237,11 @@ class _WalletViewState extends State<WalletView> {
                                 style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
                               ),
                               IconButton(
+                                tooltip: 'Sao chép mã đơn',
                                 icon: const Icon(Icons.copy_rounded, size: 16, color: AppColors.primary),
                                 onPressed: () {
-                                  Clipboard.setData(ClipboardData(text: order.orderCode.toString()));
+                                  unawaited(Clipboard.setData(
+                                      ClipboardData(text: order.orderCode.toString())));
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     const SnackBar(content: Text('Đã sao chép mã đơn.')),
                                   );
@@ -242,15 +273,40 @@ class _WalletViewState extends State<WalletView> {
                     const SizedBox(height: 12),
                     TextButton.icon(
                       key: const Key('reconcile_payment_button'),
-                      onPressed: () async {
-                        await widget.viewModel.reconcileActiveOrder(order.orderId);
-                      },
+                      onPressed: widget.viewModel.isActionLoading
+                          ? null
+                          : () async {
+                              await widget.viewModel.reconcileActiveOrder(order.orderId);
+                            },
                       icon: const Icon(Icons.sync_rounded, size: 18, color: AppColors.primary),
                       label: const Text(
                         'Đã chuyển khoản? Kiểm tra ngay',
                         style: TextStyle(color: AppColors.primary, fontWeight: FontWeight.w600),
                       ),
                     ),
+                    if (widget.viewModel.errorMessage != null) ...<Widget>[
+                      const SizedBox(height: 6),
+                      Text(
+                        widget.viewModel.errorMessage!,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: AppColors.error,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ] else if (widget.viewModel.actionMessage != null) ...<Widget>[
+                      const SizedBox(height: 6),
+                      Text(
+                        widget.viewModel.actionMessage!,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: AppColors.textSecondary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
                     if (order.checkoutUrl != null && order.checkoutUrl!.isNotEmpty)
                       OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
@@ -337,8 +393,9 @@ class _WalletViewState extends State<WalletView> {
         centerTitle: true,
         actions: <Widget>[
           IconButton(
+            tooltip: 'Làm mới',
             icon: const Icon(Icons.refresh_rounded, color: AppColors.primary),
-            onPressed: widget.viewModel.loadWallet,
+            onPressed: widget.viewModel.isBusy ? null : _handleRefresh,
           ),
         ],
       ),
@@ -347,8 +404,51 @@ class _WalletViewState extends State<WalletView> {
         builder: (BuildContext context, _) {
           final WalletModel? wallet = widget.viewModel.wallet;
 
+          if (wallet == null) {
+            if (widget.viewModel.isLoading ||
+                widget.viewModel.state == ViewState.idle) {
+              return const Center(
+                child: CircularProgressIndicator(color: AppColors.primary),
+              );
+            }
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    const Icon(
+                      Icons.error_outline_rounded,
+                      size: 48,
+                      color: AppColors.error,
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      widget.viewModel.errorMessage ??
+                          'Không thể tải thông tin ví.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                        foregroundColor: AppColors.textOnPrimary,
+                      ),
+                      onPressed: widget.viewModel.loadWallet,
+                      child: const Text('Thử lại'),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+
           return RefreshIndicator(
-            onRefresh: widget.viewModel.loadWallet,
+            onRefresh: _handleRefresh,
             child: SingleChildScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
@@ -380,7 +480,7 @@ class _WalletViewState extends State<WalletView> {
                       'Tạo Mã VietQR Nạp ${_currencyFormat.format(_selectedAmount)}',
                       style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
                     ),
-                    onPressed: widget.viewModel.isLoading ? null : _handleTopup,
+                    onPressed: widget.viewModel.isBusy ? null : _handleTopup,
                   ),
                   const SizedBox(height: 28),
 
@@ -390,7 +490,7 @@ class _WalletViewState extends State<WalletView> {
                     style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
                   ),
                   const SizedBox(height: 12),
-                  ...WalletViewModel.availableSkus.map(_buildSkuCard),
+                  ...widget.viewModel.offeredSkus.map(_buildSkuCard),
                 ],
               ),
             ),
@@ -670,7 +770,9 @@ class _WalletViewState extends State<WalletView> {
                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                         ),
-                        onPressed: () => _handlePurchaseSku(sku),
+                        onPressed: widget.viewModel.isBusy
+                            ? null
+                            : () => _handlePurchaseSku(sku),
                         child: const Text('Mua ngay', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
                       ),
                   ],

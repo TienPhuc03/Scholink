@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scholink_mobile/core/constants/api_endpoints.dart';
@@ -114,4 +117,107 @@ void main() {
     expect(result, isFalse);
     expect(api.calls.where((RecordedCall c) => c.method == 'PUT'), isEmpty);
   });
+
+  testWidgets(
+      'FE-21: system Back on step 1 leaves onboarding with false like Bỏ qua',
+      (WidgetTester tester) async {
+    final ScriptedApiClient api = ScriptedApiClient();
+    api.reply(ApiEndpoints.passport, newAccountPassport());
+    final PassportViewModel vm = PassportViewModel(PassportRepository(api));
+    await vm.loadPassport();
+    bool? result;
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (BuildContext context) => TextButton(
+          onPressed: () async => result = await Navigator.of(context).push<bool>(
+              MaterialPageRoute<bool>(
+                  builder: (_) =>
+                      PassportEditView(viewModel: vm, onboarding: true))),
+          child: const Text('open'),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.text('Hoàn thiện hồ sơ (1/3)'), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    expect(result, isFalse);
+    expect(find.text('open'), findsOneWidget);
+  });
+
+  testWidgets(
+      'FE-21: system Back does not pop onboarding while a save is running',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final Completer<Map<String, dynamic>> saveCompleter =
+        Completer<Map<String, dynamic>>();
+    final _HoldingSaveApiClient api = _HoldingSaveApiClient(saveCompleter)
+      ..reply(ApiEndpoints.passport, newAccountPassport());
+    final PassportViewModel vm = PassportViewModel(PassportRepository(api));
+    await vm.loadPassport();
+
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (BuildContext context) => TextButton(
+          onPressed: () => Navigator.of(context).push<bool>(
+              MaterialPageRoute<bool>(
+                  builder: (_) =>
+                      PassportEditView(viewModel: vm, onboarding: true))),
+          child: const Text('open'),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(fieldIn(const Key('passport_institution')), 'UIT');
+    await tester.enterText(fieldIn(const Key('passport_major')), 'KHMT');
+    await tester.enterText(field('Năm bắt đầu'), '2024');
+    await tester.enterText(fieldIn(const Key('passport_gpa_4')), '3.5');
+    await tester.tap(find.byKey(const Key('passport_save')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('passport_save')));
+    await tester.pumpAndSettle();
+
+    // Start saving on the final step; keep the PUT pending.
+    await tester.tap(find.byKey(const Key('passport_save')));
+    await tester.pump();
+    expect(vm.isSaving, isTrue);
+
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    // Still on onboarding step 3 while saving.
+    expect(find.text('Hoàn thiện hồ sơ (3/3)'), findsOneWidget);
+
+    saveCompleter.complete(grpcPassport(version: 2));
+    await tester.pumpAndSettle();
+    expect(find.text('open'), findsOneWidget);
+  });
+}
+
+class _HoldingSaveApiClient extends ScriptedApiClient {
+  final Completer<Map<String, dynamic>> completer;
+
+  _HoldingSaveApiClient(this.completer);
+
+  @override
+  Future<Response<T>> put<T>(String path,
+      {dynamic data, Options? options}) async {
+    if (path == ApiEndpoints.passport) {
+      calls.add(RecordedCall('PUT', path, data, headers: options?.headers));
+      final Map<String, dynamic> body = await completer.future;
+      return Response<T>(
+        requestOptions: RequestOptions(path: path),
+        statusCode: 200,
+        data: body as T,
+      );
+    }
+    return super.put<T>(path, data: data, options: options);
+  }
 }

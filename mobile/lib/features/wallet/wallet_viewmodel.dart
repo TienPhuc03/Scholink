@@ -12,8 +12,11 @@ class WalletViewModel extends BaseViewModel {
   EntitlementModel _entitlements = const EntitlementModel();
   TopupOrderModel? _activeOrder;
   bool _isPolling = false;
+  bool _isActionLoading = false;
+  bool _disposed = false;
   Timer? _pollingTimer;
   String? _actionMessage;
+  String? _actionError;
 
   WalletModel? get wallet => _wallet;
   EntitlementModel get entitlements => _entitlements;
@@ -26,15 +29,17 @@ class WalletViewModel extends BaseViewModel {
     if (skuCode == 'PLUS_1_MONTH' || skuCode == 'PLUS_1_YEAR') {
       return _entitlements.plusExpiresAt;
     }
-    if (skuCode == 'OPPORTUNITY_BOOST') {
-      return _entitlements.boostExpiresAt;
-    }
     return null;
   }
 
   TopupOrderModel? get activeOrder => _activeOrder;
   bool get isPolling => _isPolling;
+  bool get isActionLoading => _isActionLoading;
+  bool get isBusy => isLoading || _isActionLoading;
   String? get actionMessage => _actionMessage;
+
+  @override
+  String? get errorMessage => _actionError ?? super.errorMessage;
 
   static const List<SkuItem> availableSkus = <SkuItem>[
     SkuItem(
@@ -52,13 +57,6 @@ class WalletViewModel extends BaseViewModel {
       badge: 'Tiết kiệm 20%',
     ),
     SkuItem(
-      skuCode: 'OPPORTUNITY_BOOST',
-      name: 'Ghim Nổi Bật Cơ Hội (7 Ngày)',
-      priceVnd: 99000,
-      description: 'Ghim bài đăng học bổng/cuộc thi lên đầu trang chủ tìm kiếm.',
-      badge: 'Dành cho Organizer',
-    ),
-    SkuItem(
       skuCode: 'VERIFICATION_BADGE',
       name: 'Huy Hiệu Xác Minh Học Thuật',
       priceVnd: 29000,
@@ -67,12 +65,34 @@ class WalletViewModel extends BaseViewModel {
     ),
   ];
 
+  /// Student-facing SKUs; VERIFICATION_BADGE is hidden once already owned.
+  List<SkuItem> get offeredSkus => availableSkus.where((SkuItem sku) {
+        if (sku.skuCode == 'VERIFICATION_BADGE' &&
+            (hasVerificationBadge || isSkuActive('VERIFICATION_BADGE'))) {
+          return false;
+        }
+        return true;
+      }).toList();
+
   WalletViewModel({required WalletRepository repository}) : _repository = repository;
 
+  void _safeNotify() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
+
   Future<void> loadWallet() async {
-    setLoading();
+    if (_disposed) return;
+    _actionError = null;
+    if (_wallet == null) {
+      setLoading();
+    }
+
     final Result<WalletModel, Failure> result = await _repository.getMyWallet();
+    if (_disposed) return;
     final Result<EntitlementModel, Failure> entResult = await _repository.getEntitlements();
+    if (_disposed) return;
 
     entResult.fold(
       onSuccess: (EntitlementModel data) {
@@ -87,42 +107,61 @@ class WalletViewModel extends BaseViewModel {
         setSuccess();
       },
       onFailure: (Failure failure) {
-        setError(failure.message);
+        if (_wallet == null) {
+          setError(failure.message);
+        } else {
+          // Keep the already loaded wallet visible on a failed refresh.
+          _actionError = failure.message;
+          _safeNotify();
+        }
       },
     );
   }
 
   Future<TopupOrderModel?> createTopup(int amountVnd, {String provider = 'PAYOS'}) async {
-    setLoading();
+    if (_disposed || _isActionLoading) return null;
+    _isActionLoading = true;
     _actionMessage = null;
+    _actionError = null;
+    _safeNotify();
+
     final Result<TopupOrderModel, Failure> result = await _repository.createTopupOrder(
       amountVnd: amountVnd,
       provider: provider,
     );
+    if (_disposed) return null;
+
+    _isActionLoading = false;
 
     return result.fold(
       onSuccess: (TopupOrderModel order) {
         _activeOrder = order;
-        setSuccess();
+        _safeNotify();
         startPolling(order.orderId);
         return order;
       },
       onFailure: (Failure failure) {
-        setError(failure.message);
+        _actionError = failure.message;
+        _safeNotify();
         return null;
       },
     );
   }
 
   void startPolling(String orderId) {
+    if (_disposed) return;
     stopPolling();
     _isPolling = true;
-    notifyListeners();
+    _safeNotify();
 
     int attempts = 0;
     const int maxAttempts = 60; // 60 * 3s = 3 phút
 
     _pollingTimer = Timer.periodic(const Duration(seconds: 3), (Timer timer) async {
+      if (_disposed) {
+        timer.cancel();
+        return;
+      }
       attempts++;
       if (attempts >= maxAttempts) {
         stopPolling();
@@ -130,18 +169,21 @@ class WalletViewModel extends BaseViewModel {
       }
 
       final Result<TopupOrderModel, Failure> result = await _repository.getOrderStatus(orderId);
+      if (_disposed || !_isPolling) return;
+
       result.fold(
         onSuccess: (TopupOrderModel order) {
           _activeOrder = order;
           if (order.isSucceeded) {
             stopPolling();
+            _actionError = null;
             _actionMessage = 'Nạp thành công ${order.amountVnd} VND vào ví!';
-            loadWallet(); // Cập nhật lại số dư ví mới
+            unawaited(loadWallet());
           } else if (order.isFailed) {
             stopPolling();
-            setError('Đơn thanh toán đã bị hủy hoặc hết hạn.');
+            _actionError = 'Đơn thanh toán đã bị hủy hoặc hết hạn.';
           }
-          notifyListeners();
+          _safeNotify();
         },
         onFailure: (_) {},
       );
@@ -151,48 +193,73 @@ class WalletViewModel extends BaseViewModel {
   void stopPolling() {
     _pollingTimer?.cancel();
     _pollingTimer = null;
+    if (!_isPolling) return;
     _isPolling = false;
-    notifyListeners();
+    _safeNotify();
   }
 
   Future<bool> reconcileActiveOrder(String orderId) async {
+    if (_disposed || _isActionLoading) return false;
+    _isActionLoading = true;
+    _actionMessage = null;
+    _actionError = null;
+    _safeNotify();
+
     final Result<TopupOrderModel, Failure> result = await _repository.reconcileOrder(orderId);
+    if (_disposed) return false;
+
+    _isActionLoading = false;
+
     return result.fold(
       onSuccess: (TopupOrderModel order) {
         _activeOrder = order;
         if (order.isSucceeded) {
           stopPolling();
           _actionMessage = 'Nạp thành công ${order.amountVnd} VND vào ví!';
-          loadWallet();
+          _safeNotify();
+          unawaited(loadWallet());
           return true;
         }
         if (order.isFailed) {
           stopPolling();
-          setError('Đơn thanh toán đã bị hủy hoặc hết hạn.');
+          _actionError = 'Đơn thanh toán đã bị hủy hoặc hết hạn.';
+        } else {
+          _actionMessage =
+              'Hệ thống chưa nhận được thanh toán. Vui lòng thử lại sau ít phút.';
         }
-        notifyListeners();
+        _safeNotify();
         return false;
       },
       onFailure: (Failure failure) {
-        setError(failure.message);
+        _actionError = failure.message;
+        _safeNotify();
         return false;
       },
     );
   }
 
   Future<bool> purchaseSku(String skuCode) async {
-    setLoading();
+    if (_disposed || _isActionLoading) return false;
+    _isActionLoading = true;
     _actionMessage = null;
+    _actionError = null;
+    _safeNotify();
+
     final Result<Map<String, dynamic>, Failure> result = await _repository.purchaseSku(skuCode);
+    if (_disposed) return false;
+
+    _isActionLoading = false;
 
     return result.fold(
       onSuccess: (Map<String, dynamic> data) {
         _actionMessage = 'Kích hoạt gói dịch vụ thành công!';
-        loadWallet();
+        _safeNotify();
+        unawaited(loadWallet());
         return true;
       },
       onFailure: (Failure failure) {
-        setError(failure.message);
+        _actionError = failure.message;
+        _safeNotify();
         return false;
       },
     );
@@ -200,7 +267,11 @@ class WalletViewModel extends BaseViewModel {
 
   @override
   void dispose() {
-    stopPolling();
+    if (_disposed) return;
+    _disposed = true;
+    _pollingTimer?.cancel();
+    _pollingTimer = null;
+    _isPolling = false;
     super.dispose();
   }
 }

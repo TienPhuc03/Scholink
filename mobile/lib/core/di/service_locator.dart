@@ -78,7 +78,7 @@ Future<void> setupServiceLocator({bool firebase = false}) async {
           ? <Interceptor>[PerformanceInterceptor(FirebasePerformance.instance)]
           : const <Interceptor>[],
     ),
-    mqttManager: MqttManagerImpl(),
+    mqttManager: MqttManagerImpl(accessToken: secureStorage.getAccessToken),
     attachmentPicker: FileAttachmentPicker(),
     socialSignIn: FirebaseSocialSignIn(),
     notificationPermission:

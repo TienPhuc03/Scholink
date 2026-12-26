@@ -89,6 +89,19 @@ export class Team extends AggregateRoot<string> {
     avatarUrl?: string;
     bannerImageUrl?: string;
   }): void {
+    const minSize = params.minSize ?? this._props.minSize;
+    const maxSize = params.maxSize ?? this._props.maxSize;
+    if (minSize > maxSize) {
+      throw new DomainException(ErrorCode.VALIDATION_ERROR, 'Số thành viên tối thiểu không được lớn hơn tối đa', 400);
+    }
+    if (params.maxSize !== undefined && maxSize < this._props.members.length) {
+      throw new DomainException(
+        ErrorCode.VALIDATION_ERROR,
+        `Đội đang có ${this._props.members.length} thành viên, không thể đặt tối đa ${maxSize}`,
+        400,
+      );
+    }
+
     if (params.name !== undefined) this._props.name = params.name.trim();
     if (params.description !== undefined) this._props.description = params.description.trim();
     if (params.minSize !== undefined) this._props.minSize = params.minSize;
@@ -140,6 +153,10 @@ export class Team extends AggregateRoot<string> {
 
     if (studentId === this._props.leaderId) {
       throw new DomainException(ErrorCode.STATE_CONFLICT, 'Trưởng đội không thể rời đội mà không chuyển quyền', 409);
+    }
+
+    if (!this._props.members.some((m) => m.studentId === studentId)) {
+      throw new DomainException(ErrorCode.FORBIDDEN_RESOURCE, 'Bạn không phải thành viên của đội này', 403);
     }
 
     this._props.members = this._props.members.filter((m) => m.studentId !== studentId);
