@@ -671,7 +671,7 @@ class _ChatViewState extends State<ChatView> {
                       width: 44,
                       height: 44,
                       child: AppNetworkOrBase64Image(
-                        src: room.avatarImageUrl,
+                        src: room.avatarImageUrl(widget.viewModel.currentUserId),
                         fit: BoxFit.cover,
                         placeholder: CircleAvatar(
                           radius: 22,
@@ -861,7 +861,6 @@ class _ChatViewState extends State<ChatView> {
         titleSpacing: 0,
         title: Row(
           children: <Widget>[
-            // Sleek circle avatar with online green dot
             Stack(
               clipBehavior: Clip.none,
               children: <Widget>[
@@ -871,7 +870,7 @@ class _ChatViewState extends State<ChatView> {
                     width: 36,
                     height: 36,
                     child: AppNetworkOrBase64Image(
-                      src: room.avatarImageUrl,
+                      src: room.avatarImageUrl(widget.viewModel.currentUserId),
                       fit: BoxFit.cover,
                       placeholder: CircleAvatar(
                         radius: 18,
@@ -884,24 +883,6 @@ class _ChatViewState extends State<ChatView> {
                             fontSize: 12,
                           ),
                         ),
-                      ),
-                    ),
-                  ),
-                ),
-                Positioned(
-                  bottom: -1,
-                  right: -1,
-                  child: PulsingWidget(
-                    minScale: 0.85,
-                    maxScale: 1.15,
-                    duration: const Duration(milliseconds: 1400),
-                    child: Container(
-                      width: 10,
-                      height: 10,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF22C55E),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white, width: 2),
                       ),
                     ),
                   ),

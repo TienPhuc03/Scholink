@@ -1,4 +1,4 @@
-import { Injectable, Inject, Optional, OnModuleInit } from '@nestjs/common';
+import { Injectable, Inject, Logger, Optional, OnModuleInit } from '@nestjs/common';
 import { ClientGrpc } from '@nestjs/microservices';
 import { Observable, firstValueFrom } from 'rxjs';
 import * as crypto from 'crypto';
@@ -108,6 +108,7 @@ const extractAttachmentIdsFromManifest = (manifestJson: string): string[] => {
 
 @Injectable()
 export class ApplicationUseCase implements OnModuleInit {
+  private readonly logger = new Logger(ApplicationUseCase.name);
   private identityGrpc?: IdentityGrpcClientService;
   private collaborationGrpc?: CollaborationGrpcClientService;
 
@@ -1098,15 +1099,17 @@ export class ApplicationUseCase implements OnModuleInit {
 
     if (this.collaborationGrpc && dto.reservationId) {
       try {
-        await firstValueFrom(
+        const confirmed = await firstValueFrom(
           this.collaborationGrpc.confirmSubmission({
             team_id: dto.teamId,
             reservation_id: dto.reservationId,
             fencing_token: dto.fencingToken ?? 0,
           }),
         );
-      } catch {
-        // Outbox event `application.submitted` đảm bảo hội tụ bất đồng bộ theo Mục 28 SRS
+        if (!confirmed.success) throw new Error(confirmed.message);
+      } catch (err: any) {
+        // The application is stored; the collaboration worker closes the team when the lease ends.
+        this.logger.warn(`Chưa xác nhận được phiên nộp ${dto.reservationId} với Collaboration: ${err.message}`);
       }
     }
 

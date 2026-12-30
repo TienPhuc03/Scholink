@@ -1,12 +1,18 @@
 import 'dart:io' show Platform;
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show ValueNotifier, kIsWeb;
 
 /// Centralized API Endpoints matching Scholink Gateway and Microservices routes.
 abstract final class ApiEndpoints {
   static const String _envBackendUrl = String.fromEnvironment('BACKEND_URL');
   static const String _envMqttBroker = String.fromEnvironment('MQTT_BROKER_URI');
 
+  /// Where ServerLocator found the gateway; null until then and in release builds.
+  static final ValueNotifier<String?> locatedBaseUrl =
+      ValueNotifier<String?>(null);
+
   static String get defaultBaseUrl {
+    final String? located = locatedBaseUrl.value;
+    if (located != null) return located;
     if (_envBackendUrl.isNotEmpty) return _envBackendUrl;
     if (!kIsWeb && Platform.isAndroid) return 'http://10.0.2.2:3000';
     return 'http://localhost:3000';
@@ -14,13 +20,8 @@ abstract final class ApiEndpoints {
 
   static String get mqttBrokerUri {
     if (_envMqttBroker.isNotEmpty) return _envMqttBroker;
-    // A phone build only gets BACKEND_URL: EMQX runs on the same machine as the gateway.
-    if (_envBackendUrl.isNotEmpty) {
-      final String host = Uri.tryParse(_envBackendUrl)?.host ?? '';
-      if (host.isNotEmpty) return host;
-    }
-    if (!kIsWeb && Platform.isAndroid) return '10.0.2.2';
-    return 'localhost';
+    // EMQX runs on the same machine as the gateway.
+    return Uri.parse(defaultBaseUrl).host;
   }
   static const int mqttPort = 1883;
 

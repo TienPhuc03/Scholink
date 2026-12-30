@@ -351,6 +351,7 @@ class _OpportunityDetailViewState extends State<OpportunityDetailView> {
   /// 1. Hero Banner Card
   Widget _buildHeroBannerCard() {
     return Container(
+      width: double.infinity,
       margin: const EdgeInsets.fromLTRB(16, 12, 16, 16),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
@@ -814,14 +815,12 @@ class _OpportunityDetailViewState extends State<OpportunityDetailView> {
           children: <Widget>[
             Icon(icon, size: 20, color: const Color(0xFF475569)),
             const SizedBox(width: 12),
-            Flexible(
-              child: Text(
-                label,
-                style: const TextStyle(
-                  fontSize: 13.5,
-                  color: Color(0xFF475569),
-                  fontWeight: FontWeight.w400,
-                ),
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 13.5,
+                color: Color(0xFF475569),
+                fontWeight: FontWeight.w400,
               ),
             ),
             const SizedBox(width: 8),

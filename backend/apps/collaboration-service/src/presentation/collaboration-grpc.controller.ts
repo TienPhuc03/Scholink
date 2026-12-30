@@ -3,6 +3,9 @@ import { GrpcMethod } from '@nestjs/microservices';
 import { TeamUseCase } from '../application/use-cases/team.use-case';
 import { ChatUseCase } from '../application/use-cases/chat.use-case';
 
+/** The handlers use the snake_case names of collaboration.proto; the loader's default is camelCase. */
+export const COLLABORATION_GRPC_LOADER = { keepCase: true };
+
 @Controller()
 export class CollaborationGrpcController {
   constructor(

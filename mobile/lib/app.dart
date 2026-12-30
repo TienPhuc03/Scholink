@@ -368,6 +368,10 @@ class _ScholinkAppState extends State<ScholinkApp> {
           _currentTabIndex != index) {
         unawaited(_tabs.notification.loadNotifications());
       }
+      // Creating or joining a team opens a new room meanwhile.
+      if (!_isGuest && index == AppTabs.chat && _currentTabIndex != index) {
+        unawaited(_tabs.chat.loadRooms());
+      }
       if (_currentTabIndex != index) {
         unawaited(AppAnalytics.screen(AppTabs.screenName(index)));
       }

@@ -188,6 +188,20 @@ ChatRoomModel _room(String id, {String name = 'Đội AI'}) {
 }
 
 void main() {
+  test('a direct chat shows the other person\'s own photo, never a stock face', () {
+    ChatRoomModel room(String? photo) => ChatRoomModel(
+          id: 'd1',
+          type: ChatRoomType.direct,
+          participants: const <String>['me', 'you'],
+          members: <String, ({String? name, String? avatarUrl})>{
+            'me': (name: 'Tôi', avatarUrl: 'mine.jpg'),
+            'you': (name: 'Bạn', avatarUrl: photo),
+          },
+        );
+    expect(room('yours.jpg').avatarImageUrl('me'), 'yours.jpg');
+    expect(room(null).avatarImageUrl('me'), '');
+  });
+
   late _FakeChatApiClient api;
   late _FakeMqttManager mqtt;
   late _FakeSecureStorage storage;

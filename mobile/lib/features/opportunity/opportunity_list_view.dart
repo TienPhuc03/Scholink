@@ -233,6 +233,7 @@ class _OpportunityListViewState extends State<OpportunityListView> {
 
               // 2. Filter chips row (Stadium Pills)
               Container(
+                width: double.infinity,
                 color: Colors.white,
                 padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
                 child: _buildFilterChipsRow(),

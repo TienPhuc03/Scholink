@@ -331,7 +331,7 @@ class _PassportViewState extends State<PassportView> {
                               children: <Widget>[
                                 UserAvatarView(
                                   size: 56,
-                                  fallbackUrl: passport.displayAvatarUrl,
+                                  fallbackUrl: passport.avatarUrl,
                                   fallbackInitials: passport.fullName,
                                 ),
                                 const SizedBox(width: 16),
@@ -1091,7 +1091,7 @@ class _PassportViewState extends State<PassportView> {
                       size: 52,
                       borderRadius: 16,
                       fallbackInitials: fullName,
-                      fallbackUrl: passport.displayAvatarUrl,
+                      fallbackUrl: passport.avatarUrl,
                     ),
                     Positioned(
                       right: 0,

@@ -1,12 +1,13 @@
-import { Module } from "@nestjs/common";
+import { Logger, Module, OnModuleInit } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
-import { MongooseModule, getModelToken } from "@nestjs/mongoose";
+import { InjectModel, MongooseModule, getModelToken } from "@nestjs/mongoose";
 import { Model } from "mongoose";
 import { BullModule } from "@nestjs/bullmq"; // <-- Cần có để tạo Queue cho BookmarkListener
 import { EventEmitterModule } from "@nestjs/event-emitter";
 import { SharedModule, DatabaseModule, validateEnv } from "@shared";
 
 import {
+  NotificationDocument,
   NotificationModel,
   NotificationSchema,
   ReminderModel,
@@ -112,4 +113,15 @@ import { DeviceTokenController } from "./presentation/device-token.controller";
   ],
   exports: [NotificationUseCase, NOTIFICATION_REPOSITORY, BullModule],
 })
-export class NotificationServiceModule {}
+export class NotificationServiceModule implements OnModuleInit {
+  constructor(@InjectModel(NotificationModel.name) private readonly notifications: Model<NotificationDocument>) {}
+
+  /** The seed script used to make businessKey unique for all users, so only the first one was notified. */
+  async onModuleInit(): Promise<void> {
+    await this.notifications.collection.dropIndex('businessKey_1').catch((err: any) => {
+      if (!['IndexNotFound', 'NamespaceNotFound'].includes(err?.codeName)) {
+        new Logger(NotificationServiceModule.name).warn(`Không gỡ được index businessKey_1: ${err.message}`);
+      }
+    });
+  }
+}

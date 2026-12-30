@@ -740,7 +740,8 @@ class _TeamSubmissionViewState extends State<TeamSubmissionView> {
         children: <Widget>[
           PassportSnapshotFields(p.snapshot),
           const SizedBox(height: 8),
-          InkWell(
+          MergeSemantics(
+              child: InkWell(
             onTap: vm.busy ? null : () => vm.setConsent(!vm.consentChecked),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -762,7 +763,7 @@ class _TeamSubmissionViewState extends State<TeamSubmissionView> {
                 ),
               ],
             ),
-          ),
+          )),
           const SizedBox(height: 8),
           AuthPrimaryButton(
             key: const Key('team_my_consent_submit'),

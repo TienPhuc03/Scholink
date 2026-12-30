@@ -1,6 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../../core/constants/api_endpoints.dart';
 import '../../core/constants/app_colors.dart';
+import '../../core/di/service_locator.dart';
+import '../../core/network/server_locator.dart';
 import 'login_viewmodel.dart';
 import 'social_sign_in.dart';
 
@@ -185,6 +188,7 @@ class _LoginViewState extends State<LoginView> {
                           const SizedBox(height: 16),
                           // Discreet Developer/Testing Helper
                           _buildDemoAccountsSection(),
+                          _buildServerRow(),
                         ],
                       ],
                     );
@@ -656,6 +660,60 @@ class _LoginViewState extends State<LoginView> {
   }
 
   /// Helper section for quickly selecting test accounts during grading/demo
+  /// Debug builds find the backend on the Wi-Fi by themselves; typing it in is the way out on
+  /// networks too large to search, or with several backends around.
+  Widget _buildServerRow() {
+    return ValueListenableBuilder<String?>(
+      valueListenable: ApiEndpoints.locatedBaseUrl,
+      builder: (BuildContext context, String? url, Widget? child) => TextButton(
+        onPressed: _changeServer,
+        child: Text(
+          'Máy chủ: ${url ?? 'chưa tìm thấy'} · Đổi',
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _changeServer() async {
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    String typed = '';
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        title: const Text('Địa chỉ máy chủ'),
+        content: TextField(
+          autofocus: true,
+          keyboardType: TextInputType.url,
+          decoration: const InputDecoration(
+            labelText: 'IP của máy tính chạy backend',
+            hintText: '192.168.1.22',
+          ),
+          onChanged: (String value) => typed = value,
+          onSubmitted: (_) => Navigator.pop(context, true),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Kết nối'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final bool ok = await sl<ServerLocator>().use(typed);
+    messenger.showSnackBar(SnackBar(
+      content: Text(ok
+          ? 'Đã kết nối máy chủ $typed.'
+          : 'Không tìm thấy máy chủ Scholink tại "$typed".'),
+    ));
+  }
+
   Widget _buildDemoAccountsSection() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

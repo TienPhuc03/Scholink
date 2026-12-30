@@ -1383,6 +1383,7 @@ class _CvSkillsSheetState extends State<_CvSkillsSheet> {
                       children: <Widget>[
                         Checkbox(
                           key: Key('cv_skill_pick_$i'),
+                          semanticLabel: 'Thêm kỹ năng ${_names[i].text}',
                           value: _picked[i] && !have,
                           onChanged: have
                               ? null

@@ -99,6 +99,7 @@ export class OpportunityController {
 
   @Post('suggestions')
   @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('STUDENT')
   @ApiOperation({ summary: 'Sinh viên đề xuất một cuộc thi chưa có trong app (vào hàng chờ admin duyệt)' })
   @ApiResponse({ status: 201, description: 'Cuộc thi PENDING_REVIEW (hoặc cuộc thi đã có cùng đường dẫn)' })
@@ -111,6 +112,7 @@ export class OpportunityController {
 
   @Get('suggestions/me')
   @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('STUDENT')
   @ApiOperation({ summary: 'Các cuộc thi tôi đã đề xuất và kết quả duyệt' })
   async mySuggestions(@Req() req: { user: AuthenticatedUser }) {
