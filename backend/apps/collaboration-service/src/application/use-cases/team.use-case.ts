@@ -564,6 +564,12 @@ export class TeamUseCase {
     }));
   }
 
+  /** Name to show in messages: internal ids mean nothing to students. */
+  private async memberName(studentId: string, fallback = 'Một thành viên'): Promise<string> {
+    const profile = await this.identityClient?.getProfileView?.(studentId, 'TEAMMATES').catch(() => null);
+    return (profile?.fullName as string) || fallback;
+  }
+
   // ==========================================
   // SCHOL-20: SUBMISSION RESERVATION & ROSTER FREEZE
   // ==========================================
@@ -599,7 +605,7 @@ export class TeamUseCase {
       if (!memRecord || memRecord.teamId !== team.id) {
         throw new DomainException(
           ErrorCode.STATE_CONFLICT,
-          `Thành viên ${member.studentId} không còn tư cách thành viên hợp lệ trong đội`,
+          `${await this.memberName(member.studentId)} không còn tư cách thành viên hợp lệ trong đội`,
           409,
         );
       }
@@ -609,7 +615,7 @@ export class TeamUseCase {
         if (!profileCheck.isValid) {
           throw new DomainException(
             ErrorCode.PROFILE_INCOMPLETE,
-            `Hồ sơ của thành viên ${member.studentId} chưa hoàn thiện hoặc không còn hiệu lực (${profileCheck.message || 'Thiếu thông tin bắt buộc'})`,
+            `Hồ sơ của ${await this.memberName(member.studentId, 'một thành viên')} chưa hoàn thiện hoặc không còn hiệu lực (${profileCheck.message || 'Thiếu thông tin bắt buộc'})`,
             422,
           );
         }

@@ -467,7 +467,7 @@ describe('SCHOL-20: Team Consent, Roster Freeze & Reservation Suite', () => {
       await teamRepo.deleteActiveMembership(compId, member3);
 
       await expect(teamUseCase.prepareSubmission(team.id, leaderId)).rejects.toThrow(
-        `Thành viên ${member3} không còn tư cách thành viên hợp lệ trong đội`,
+        'Một thành viên không còn tư cách thành viên hợp lệ trong đội',
       );
     });
 
@@ -476,9 +476,10 @@ describe('SCHOL-20: Team Consent, Roster Freeze & Reservation Suite', () => {
 
       // Đánh dấu member2 hồ sơ chưa hợp lệ
       identityClient.invalidMembers.add(member2);
+      (identityClient as any).getProfileView = async (id: string) => ({ fullName: id === member2 ? 'Trần Thị B' : 'Khác' });
 
       await expect(teamUseCase.prepareSubmission(team.id, leaderId)).rejects.toThrow(
-        `Hồ sơ của thành viên ${member2} chưa hoàn thiện hoặc không còn hiệu lực`,
+        'Hồ sơ của Trần Thị B chưa hoàn thiện hoặc không còn hiệu lực',
       );
     });
 

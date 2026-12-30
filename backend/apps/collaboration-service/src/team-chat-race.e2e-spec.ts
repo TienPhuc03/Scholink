@@ -104,6 +104,21 @@ describe('Team roster under concurrency', () => {
     expect((await teams.findById(id))!.props.name).toBe('First edit');
   });
 
+  it('still edits, accepts and submits for teams stored before they had a version', async () => {
+    const team = await createTeam('stu_old', 'comp_old');
+    const stripVersion = () => conn.collection('teams').updateOne({ id: team.id }, { $unset: { version: '' } });
+    await stripVersion();
+    await useCase.reviewJoinRequest(team.id, await apply(team.id, 'comp_old', 'stu_old_2'), 'stu_old', { decision: 'ACCEPT' });
+    expect((await teams.findById(team.id)).members).toHaveLength(2);
+    await stripVersion();
+    await useCase.updateTeam(team.id, 'stu_old', { name: 'Renamed' });
+    expect((await teams.findById(team.id)).props.name).toBe('Renamed');
+    await stripVersion();
+    const loaded = await teams.findById(team.id);
+    const locked = await teams.conditionalPrepareSubmission(team.id, 'stu_old', 'res_old', loaded.version, 1, loaded.rosterVersion + 1);
+    expect(locked?.status).toBe('SUBMITTING');
+  });
+
   it('leaves no ghost team when a student creates two teams at once', async () => {
     for (let round = 0; round < 10; round++) {
       const comp = `comp_create_${round}`;

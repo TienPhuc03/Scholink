@@ -46,6 +46,9 @@ const isTransactionUnsupportedError = (err: unknown): boolean => {
   );
 };
 
+/** Teams stored before versioning (seed, old data) have no version and load as version 1. */
+const storedVersion = (version: number) => (version === 1 ? { $in: [1, null] } : version);
+
 @Injectable()
 export class MongooseTeamRepository implements ITeamRepository {
   private readonly logger = new Logger(MongooseTeamRepository.name);
@@ -129,7 +132,7 @@ export class MongooseTeamRepository implements ITeamRepository {
     // one this team was loaded from; also matching team.version let a concurrent edit be overwritten.
     const res = await this.teamModel
       .updateOne(
-        { id: team.id, version: team.version - 1 },
+        { id: team.id, version: storedVersion(team.version - 1) },
         {
           $set: {
             name: team.props.name,
@@ -176,7 +179,7 @@ export class MongooseTeamRepository implements ITeamRepository {
           id: teamId,
           leaderId: leaderId,
           status: { $in: ['FORMING', 'ACTIVE'] },
-          version: currentVersion,
+          version: storedVersion(currentVersion),
         },
         {
           $set: {
@@ -367,7 +370,7 @@ export class MongooseTeamRepository implements ITeamRepository {
 
       // 2. Cập nhật Team với Optimistic Locking theo version
       const teamUpdateRes = await this.teamModel.updateOne(
-        { id: team.id, version: team.version - 1 }, // version đã increment trong entity addMember
+        { id: team.id, version: storedVersion(team.version - 1) }, // version đã increment trong entity addMember
         {
           $set: {
             members: team.members as any,

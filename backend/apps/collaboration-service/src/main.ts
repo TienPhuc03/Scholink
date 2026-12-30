@@ -5,6 +5,7 @@ import { MicroserviceOptions, Transport } from '@nestjs/microservices';
 import * as path from 'path';
 import { json, urlencoded } from 'express';
 import { CollaborationServiceModule } from './collaboration-service.module';
+import { COLLABORATION_GRPC_LOADER } from './presentation/collaboration-grpc.controller';
 import { GlobalExceptionFilter, CorrelationIdInterceptor } from '@shared';
 
 async function bootstrap() {
@@ -20,6 +21,8 @@ async function bootstrap() {
 
   // Connect gRPC Transport for High-Load East-West Communication
   const grpcPort = process.env.COLLABORATION_GRPC_PORT || 50053;
+  // gRPC has no login check: on a developer's Wi-Fi only this machine may call it.
+  const grpcHost = process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1';
   const protoPath = path.join(process.cwd(), 'proto/collaboration.proto');
 
   app.connectMicroservice<MicroserviceOptions>({
@@ -27,7 +30,8 @@ async function bootstrap() {
     options: {
       package: 'collaboration',
       protoPath,
-      url: `0.0.0.0:${grpcPort}`,
+      loader: COLLABORATION_GRPC_LOADER,
+      url: `${grpcHost}:${grpcPort}`,
     },
   });
 
@@ -46,7 +50,7 @@ async function bootstrap() {
   const port = process.env.COLLABORATION_SERVICE_PORT || 3003;
   await app.listen(port);
   logger.log(`🚀 Collaboration Microservice HTTP running on: http://localhost:${port}`);
-  logger.log(`⚡ Collaboration Microservice gRPC running on: 0.0.0.0:${grpcPort}`);
+  logger.log(`⚡ Collaboration Microservice gRPC running on: ${grpcHost}:${grpcPort}`);
   logger.log(`📚 Collaboration Swagger UI: http://localhost:${port}/docs`);
 }
 
