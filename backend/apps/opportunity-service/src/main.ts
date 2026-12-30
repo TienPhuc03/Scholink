@@ -17,6 +17,8 @@ async function bootstrap() {
 
   // Connect gRPC Transport for High-Load Microservices Communication
   const grpcPort = process.env.OPPORTUNITY_GRPC_PORT || 50052;
+  // gRPC has no login check: on a developer's Wi-Fi only this machine may call it.
+  const grpcHost = process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1';
   const protoPath = join(process.cwd(), 'libs/shared/src/protos/opportunity.proto');
 
   app.connectMicroservice<MicroserviceOptions>({
@@ -24,7 +26,7 @@ async function bootstrap() {
     options: {
       package: 'scholink.opportunity',
       protoPath,
-      url: `0.0.0.0:${grpcPort}`,
+      url: `${grpcHost}:${grpcPort}`,
     },
   });
 
@@ -43,7 +45,7 @@ async function bootstrap() {
   const port = process.env.OPPORTUNITY_SERVICE_PORT || 3002;
   await app.listen(port);
   logger.log(`🚀 Opportunity Microservice HTTP running on: http://localhost:${port}`);
-  logger.log(`⚡ Opportunity Microservice gRPC running on: 0.0.0.0:${grpcPort}`);
+  logger.log(`⚡ Opportunity Microservice gRPC running on: ${grpcHost}:${grpcPort}`);
   logger.log(`📚 Opportunity Swagger UI: http://localhost:${port}/docs`);
 }
 

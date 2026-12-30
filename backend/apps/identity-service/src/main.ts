@@ -17,6 +17,8 @@ async function bootstrap() {
 
   // Connect gRPC Transport for East-West Microservices Communication
   const grpcPort = process.env.IDENTITY_GRPC_PORT || 50051;
+  // gRPC has no login check: on a developer's Wi-Fi only this machine may call it.
+  const grpcHost = process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1';
   const protoPath = join(process.cwd(), 'libs/shared/src/protos/identity.proto');
 
   app.connectMicroservice<MicroserviceOptions>({
@@ -24,7 +26,7 @@ async function bootstrap() {
     options: {
       package: 'scholink.identity',
       protoPath,
-      url: `0.0.0.0:${grpcPort}`,
+      url: `${grpcHost}:${grpcPort}`,
     },
   });
 
@@ -43,7 +45,7 @@ async function bootstrap() {
   const port = process.env.IDENTITY_SERVICE_PORT || 3001;
   await app.listen(port);
   logger.log(`🚀 Identity Microservice HTTP running on: http://localhost:${port}`);
-  logger.log(`⚡ Identity Microservice gRPC running on: 0.0.0.0:${grpcPort}`);
+  logger.log(`⚡ Identity Microservice gRPC running on: ${grpcHost}:${grpcPort}`);
   logger.log(`📚 Identity Swagger UI: http://localhost:${port}/docs`);
 }
 

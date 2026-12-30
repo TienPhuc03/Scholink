@@ -50,6 +50,7 @@ import { MongooseApplicationRepository } from "./infrastructure/persistence/appl
 import { OpportunityUseCase } from "./application/use-cases/opportunity.use-case";
 import {
   ApplicationUseCase,
+  COLLABORATION_GRPC_CLIENT,
   IDENTITY_GRPC_CLIENT,
 } from "./application/use-cases/application.use-case";
 import { OpportunityController } from "./presentation/opportunity.controller";
@@ -58,7 +59,6 @@ import { CrawlerUseCase } from "./application/use-cases/crawler.use-case";
 import { AdminOpportunityController } from "./presentation/admin-opportunity.controller";
 import { BookmarkUseCase } from "./application/use-cases/bookmark.use-case";
 import { EventEmitterModule } from "@nestjs/event-emitter";
-import { COLLABORATION_GRPC_CLIENT } from "./application/use-cases/collaboration.use-case";
 @Module({
   imports: [
     EventEmitterModule.forRoot(),
