@@ -58,6 +58,8 @@ class AuthInterceptor extends QueuedInterceptor {
     final String? refreshToken = await _secureStorage.getRefreshToken();
     if (refreshToken != null && refreshToken.isNotEmpty) {
       try {
+        // The server may have moved since this client was built (see ServerLocator).
+        _plainDio.options.baseUrl = request.baseUrl;
         final Response<dynamic> refreshResponse = await _plainDio.post<dynamic>(
           ApiEndpoints.refreshToken,
           data: <String, dynamic>{'refreshToken': refreshToken},

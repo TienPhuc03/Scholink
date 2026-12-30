@@ -14,6 +14,7 @@ import '../device/device_services.dart';
 import '../device/ios_notifications.dart';
 import '../network/session_events.dart';
 import '../network/api_client.dart';
+import '../network/server_locator.dart';
 import '../realtime/mqtt_manager.dart';
 import '../storage/secure_storage_helper.dart';
 
@@ -67,18 +68,27 @@ Future<void> setupServiceLocator({bool firebase = false}) async {
   final IosLocalNotifications? ios = defaultTargetPlatform == TargetPlatform.iOS
       ? IosLocalNotifications()
       : null;
+  final LocalCacheManager localCache =
+      await SharedPreferencesCacheManager.create();
+  final ServerLocator? locator =
+      kDebugMode && !kIsWeb ? ServerLocator(cache: localCache) : null;
+  if (locator != null) sl.registerSingleton<ServerLocator>(locator);
   registerDependencies(
     secureStorage: secureStorage,
-    localCache: await SharedPreferencesCacheManager.create(),
+    localCache: localCache,
     sessionEvents: sessionEvents,
     apiClient: DioApiClient(
       secureStorage: secureStorage,
       sessionEvents: sessionEvents,
-      extraInterceptors: firebase
-          ? <Interceptor>[PerformanceInterceptor(FirebasePerformance.instance)]
-          : const <Interceptor>[],
+      extraInterceptors: <Interceptor>[
+        if (locator != null) locator,
+        if (firebase) PerformanceInterceptor(FirebasePerformance.instance),
+      ],
     ),
-    mqttManager: MqttManagerImpl(accessToken: secureStorage.getAccessToken),
+    mqttManager: MqttManagerImpl(
+      accessToken: secureStorage.getAccessToken,
+      findServer: locator?.current,
+    ),
     attachmentPicker: FileAttachmentPicker(),
     socialSignIn: FirebaseSocialSignIn(),
     notificationPermission:

@@ -19,7 +19,7 @@ abstract interface class MqttManager {
 
 /// Concrete implementation of MqttManager utilizing mqtt_server_client.
 class MqttManagerImpl implements MqttManager {
-  final String _server;
+  final String? _server;
   final int _port;
   MqttServerClient? _client;
   final StreamController<Map<String, String>> _messageController =
@@ -35,6 +35,9 @@ class MqttManagerImpl implements MqttManager {
   /// The broker checks this token and which topics its user may read.
   final Future<String?> Function() _accessToken;
   final Duration _retryDelay;
+
+  /// Runs before each attempt, so the broker is looked for on the network the phone is on now.
+  final Future<void> Function()? _findServer;
   Timer? _retryTimer;
   int _failures = 0;
 
@@ -43,9 +46,11 @@ class MqttManagerImpl implements MqttManager {
     String? server,
     int? port,
     Duration retryDelay = const Duration(seconds: 5),
+    Future<void> Function()? findServer,
   })  : _accessToken = accessToken,
         _retryDelay = retryDelay,
-        _server = server ?? ApiEndpoints.mqttBrokerUri,
+        _findServer = findServer,
+        _server = server,
         _port = port ?? ApiEndpoints.mqttPort;
 
   @override
@@ -94,17 +99,21 @@ class MqttManagerImpl implements MqttManager {
   }
 
   Future<bool> _connect(String userId) async {
+    await _findServer?.call();
     final String? token = await _accessToken();
     if (_userId != userId) return false;
+    final String server = _server ?? ApiEndpoints.mqttBrokerUri;
     final String clientId =
         'scholink_flutter_${userId}_${DateTime.now().millisecondsSinceEpoch}';
     final MqttServerClient client =
-        MqttServerClient.withPort(_server, clientId, _port,
+        MqttServerClient.withPort(server, clientId, _port,
             maxConnectionAttempts: 1);
     _client = client;
 
     client.logging(on: false);
     client.keepAlivePeriod = 20;
+    // Changing Wi-Fi can leave a dead socket that never reports an error.
+    client.disconnectOnNoResponsePeriod = 10;
 
     // Callbacks for connection monitoring
     client.onConnected = () {
@@ -133,7 +142,7 @@ class MqttManagerImpl implements MqttManager {
         return false;
       }
       if (status?.state == MqttConnectionState.connected) {
-        debugPrint('[MQTT] Connected successfully to $_server:$_port');
+        debugPrint('[MQTT] Connected successfully to $server:$_port');
         _failures = 0;
         _statusController.add(true);
 
