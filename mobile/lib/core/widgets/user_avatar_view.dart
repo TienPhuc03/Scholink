@@ -130,6 +130,9 @@ class AppNetworkOrBase64Image extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (src.isEmpty) {
+      return placeholder ?? Container(color: const Color(0xFF4F46E5));
+    }
     if (src.startsWith('data:image')) {
       final int commaIdx = src.indexOf(',');
       final String b64 = commaIdx != -1 ? src.substring(commaIdx + 1) : src;

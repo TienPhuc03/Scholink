@@ -74,6 +74,10 @@ void main() {
     expect(find.text('Nguyễn Văn A'), findsOneWidget);
     expect(submit().onPressed, isNull);
 
+    // Screen readers hear what is agreed to together with the box.
+    expect(
+        tester.getSemantics(find.byKey(const Key('apply_consent'))).label,
+        contains('Tôi đồng ý chia sẻ'));
     await tester.tap(find.byKey(const Key('apply_consent')));
     await tester.pump();
     expect(submit().onPressed, isNotNull);

@@ -190,6 +190,8 @@ class _RegisterViewState extends State<RegisterView> {
               height: 20,
               child: Checkbox(
                 key: const Key('register_consent'),
+                semanticLabel:
+                    'Tôi đồng ý với Điều khoản sử dụng và Chính sách bảo mật',
                 value: _acceptedTerms,
                 onChanged: busy
                     ? null

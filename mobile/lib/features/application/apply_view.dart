@@ -781,7 +781,8 @@ class _ApplyViewState extends State<ApplyView> {
         ? ''
         : ' và ${p.attachmentIds.length} tệp đính kèm';
     final bool enabled = !vm.needsNewPreview && !vm.submitting;
-    return InkWell(
+    return MergeSemantics(
+        child: InkWell(
       onTap: enabled ? () => vm.setConsent(!vm.consentAccepted) : null,
       borderRadius: BorderRadius.circular(6),
       child: Padding(
@@ -813,7 +814,7 @@ class _ApplyViewState extends State<ApplyView> {
           ],
         ),
       ),
-    );
+    ));
   }
 
   // ---------------- Bottom bar ----------------

@@ -100,6 +100,7 @@ class _NotificationInboxViewState extends State<NotificationInboxView> {
             children: <Widget>[
               // LinkedIn-style Filter Chips Row (Horizontally scrollable)
               Container(
+                width: double.infinity,
                 color: Colors.white,
                 padding:
                     const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
