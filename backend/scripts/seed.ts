@@ -2029,7 +2029,7 @@ async function seedBillingAndNotifications(studentId: string) {
     {
       id: { type: String, required: true, unique: true },
       userId: { type: String, required: true },
-      businessKey: { type: String, unique: true, sparse: true },
+      businessKey: String,
       type: { type: String, required: true },
       title: { type: String, required: true },
       body: { type: String, required: true },
@@ -2038,6 +2038,7 @@ async function seedBillingAndNotifications(studentId: string) {
     },
     { timestamps: true },
   );
+  notifySchema.index({ userId: 1, businessKey: 1 }, { unique: true, sparse: true });
   const Notification = notifyConn.model('notifications', notifySchema);
   await Notification.updateOne(
     { userId: studentId, businessKey: `welcome:${studentId}` },
